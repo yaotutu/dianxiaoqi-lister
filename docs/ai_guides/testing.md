@@ -1,6 +1,6 @@
 # 测试指南
 
-> 适用范围：写测试、跑测试、踩 `OrderStatus` enum 的坑、补用例时必读。AGENTS.md 只留一句"测试见此"，细节都在这里。
+> 适用范围：写测试、跑测试、了解 TS `enum` 与 `node:test` 运行限制、补用例时必读。`AGENTS.md` 只留索引，细节都在这里。
 
 ## 框架与运行
 
@@ -13,7 +13,7 @@
 
 ## CI
 
-CI（`.github/workflows/build.yml`）目前只跑 `compile` 和 `build`，**暂未跑测试**。所以本地 `npm test` 是唯一的回归保障，改了业务逻辑务必主动跑。
+CI（`.github/workflows/build.yml`）会在推送 `main`、PR 与 `v*` tag 时依次执行 `npm run compile`、`npm test` 和 `npm run build`（打 tag 时同时打包并发布 Release）。提交前务必先在本地跑通 `npm run verify`。
 
 ## 已知限制：`--experimental-strip-types` 不支持 `enum`
 

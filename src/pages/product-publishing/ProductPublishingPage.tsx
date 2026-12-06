@@ -1,0 +1,221 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Collapse, Descriptions, Drawer, Select, Space, Table, Tag, Timeline, Typography } from 'antd';
+import { queryKeys } from '../../query/query-keys';
+import { extensionApi } from '../../shared/extension-api';
+import type { Account, ProductPublishingRecord, ProductPublishingStatus } from '../../shared/types';
+import ManualPublication, { publicationLabels } from '../product-copy/ManualPublication';
+
+interface Props {
+  accounts: Account[];
+}
+
+const attemptLabels: Record<ProductPublishingStatus, string> = {
+  running: '上传中',
+  created: '草稿已创建',
+  existing: '已有草稿',
+  failed: '上传失败',
+  interrupted: '上传中断',
+  deleted: '草稿已删除',
+};
+
+function currentPublication(row: ProductPublishingRecord) {
+  return row.draft?.publication ?? row.events.findLast(event => event.publication)?.publication;
+}
+
+/** 上架记录页：专心展示各店铺上传流水、类目转换明细以及草稿提审/查审/删除操作。 */
+export default function ProductPublishingPage({ accounts }: Props) {
+  const client = useQueryClient();
+  const [filter, setFilter] = useState<string>();
+  const [storeFilter, setStoreFilter] = useState<string>();
+  const [statusFilter, setStatusFilter] = useState<ProductPublishingStatus>();
+  const [selected, setSelected] = useState<string>();
+
+  const library = useQuery({ queryKey: queryKeys.productCopy.list, queryFn: extensionApi.productCopy.list });
+  const recordKey = queryKeys.productCopy.publishingRecords(storeFilter ?? '', filter);
+  const records = useQuery({
+    queryKey: recordKey,
+    queryFn: () => extensionApi.productCopy.listPublishingRecords(storeFilter ?? '', filter),
+    refetchInterval: query => (query.state.data?.some(item => item.status === 'running') ? 2500 : false),
+  });
+
+  useEffect(() => extensionApi.productCopy.onPublishingRecordsChanged(() => {
+    void client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
+  }), [client]);
+
+  const visibleRecords = (records.data ?? []).filter(item => !statusFilter || item.status === statusFilter);
+  const record = visibleRecords.find(item => item.id === selected) ?? records.data?.find(item => item.id === selected);
+  const productOptions = (library.data ?? []).map(item => ({ value: item.id, label: `${item.title}（${item.id}）` }));
+  const recordOptions = Array.from(new Map([
+    ...productOptions.map(option => [option.value, option] as const),
+    ...(records.data ?? []).map(item => [item.copyId, {
+      value: item.copyId, label: `${item.title}（${item.copyId}）`,
+    }] as const),
+  ]).values());
+  const shopNames = new Map(accounts.map(account => [account.id, account.name]));
+  const error = library.error ?? records.error;
+
+  return (
+    <div className="workspace-page">
+      {error && <Alert type="error" title={error.message} />}
+      <Card
+        title="上架记录"
+        extra={(
+          <Space wrap>
+            <Select
+              aria-label="按状态筛选"
+              placeholder="全部状态"
+              allowClear
+              value={statusFilter}
+              style={{ width: 140 }}
+              options={(Object.keys(attemptLabels) as ProductPublishingStatus[]).map(key => ({
+                value: key,
+                label: attemptLabels[key],
+              }))}
+              onChange={setStatusFilter}
+            />
+            <Select
+              aria-label="按店铺筛选"
+              placeholder="全部店铺"
+              allowClear
+              value={storeFilter}
+              style={{ width: 160 }}
+              options={accounts.map(store => ({ value: store.id, label: store.name }))}
+              onChange={setStoreFilter}
+            />
+            <Select
+              aria-label="按本地商品筛选上架记录"
+              placeholder="全部商品"
+              allowClear
+              value={filter}
+              style={{ width: 220 }}
+              options={recordOptions}
+              showSearch={{ optionFilterProp: 'label' }}
+              onChange={setFilter}
+            />
+          </Space>
+        )}
+      >
+        <Table<ProductPublishingRecord>
+          rowKey="id"
+          size="small"
+          scroll={{ x: 960 }}
+          loading={records.isPending}
+          dataSource={visibleRecords}
+          pagination={{ pageSize: 12 }}
+          columns={[
+            { title: '商品', dataIndex: 'title', ellipsis: true },
+            { title: '店铺', width: 130, render: (_, item) => shopNames.get(item.accountId) ?? item.accountId },
+            { title: '微信商品 ID', dataIndex: 'productId', width: 145, render: value => value || '—' },
+            {
+              title: '状态',
+              width: 180,
+              render: (_, item) => {
+                const publication = currentPublication(item);
+                const state = item.status === 'created' ? publication?.state : undefined;
+                return (
+                  <Tag color={item.status === 'failed' || state === 'rejected' ? 'error'
+                    : item.status === 'running' ? 'processing' : state === 'online' ? 'success' : undefined}>
+                    {state ? publicationLabels[state] : attemptLabels[item.status]}
+                  </Tag>
+                );
+              },
+            },
+            {
+              title: '当前步骤 / 结果',
+              width: 220,
+              ellipsis: true,
+              render: (_, item) => item.error || item.events.at(-1)?.message || '—',
+            },
+            { title: '操作时间', width: 160, render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
+            {
+              title: '操作',
+              width: 85,
+              render: (_, item) => <Button size="small" onClick={() => setSelected(item.id)}>查看详情</Button>,
+            },
+          ]}
+        />
+      </Card>
+
+      <Drawer title="上架记录详情" width={540} open={Boolean(record)} onClose={() => setSelected(undefined)}>
+        {record && <Space vertical style={{ width: '100%' }}>
+          <span>{shopNames.get(record.accountId) ?? record.accountId} · {record.title}</span>
+          <Typography.Text type="secondary">本地商品 ID {record.copyId}{record.productId ? ` · 微信商品 ID ${record.productId}` : ''}</Typography.Text>
+          {record.status === 'interrupted' && <Alert type="warning" title="上传过程中断，最终结果未确认" />}
+          {record.error && <Alert type="error" title={record.error} />}
+          {record.template && <Typography.Text>上架模板{record.template.name ? `（${record.template.name}）` : ''} · 价格系数 {record.template.priceMultiplier}
+            {record.template.expressTemplateId ? ` · 运费模板 ID ${record.template.expressTemplateId}` : ''}</Typography.Text>}
+          {record.categoryConversion && (
+            <Card
+              size="small"
+              title="类目转换记录"
+              extra={record.categoryConversion.forcedRefresh
+                ? <Tag color="orange">强制重算</Tag>
+                : record.categoryConversion.cacheSource === 'title'
+                  ? <Tag color="blue">标题永久缓存</Tag>
+                  : record.categoryConversion.cacheSource === 'source_category'
+                    ? <Tag color="cyan">类目映射缓存</Tag>
+                    : record.categoryConversion.cacheHit
+                      ? <Tag color="blue">缓存命中</Tag>
+                      : <Tag color="green">模型推理</Tag>}
+            >
+              <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                <Descriptions size="small" column={1}>
+                  <Descriptions.Item label="来源类目">
+                    {record.categoryConversion.sourceCategory || '无'}
+                    {record.categoryConversion.sourceCategoryId ? ` (${record.categoryConversion.sourceCategoryId})` : ''}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="命中微信类目">
+                    {record.categoryConversion.selectedPath} ({record.categoryConversion.selectedLeafId})
+                  </Descriptions.Item>
+                  <Descriptions.Item label="备选类目">
+                    {record.categoryConversion.alternatives.length > 0
+                      ? record.categoryConversion.alternatives.map(item => `${item.path} (${item.leafId})`).join('；')
+                      : '无'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="转换明细">
+                    {[
+                      record.categoryConversion.model ? `模型 ${record.categoryConversion.model}` : '',
+                      record.categoryConversion.candidateCount > 0 ? `候选 ${record.categoryConversion.candidateCount} 个` : '',
+                      typeof record.categoryConversion.durationMs === 'number' ? `耗时 ${record.categoryConversion.durationMs}ms` : '',
+                      record.categoryConversion.logId !== undefined ? `记录 #${record.categoryConversion.logId}` : '',
+                    ].filter(Boolean).join(' · ') || '—'}
+                  </Descriptions.Item>
+                  {record.categoryConversion.requestId && (
+                    <Descriptions.Item label="Request ID">{record.categoryConversion.requestId}</Descriptions.Item>
+                  )}
+                </Descriptions>
+                {record.categoryConversion.candidates.length > 0 && (
+                  <Collapse
+                    size="small"
+                    items={[{
+                      key: 'candidates',
+                      label: `召回候选列表（${record.categoryConversion.candidates.length}）`,
+                      children: (
+                        <Space orientation="vertical" size={2}>
+                          {record.categoryConversion.candidates.map(item => (
+                            <Typography.Text key={item.id} type="secondary">
+                              {item.path} ({item.id})
+                            </Typography.Text>
+                          ))}
+                        </Space>
+                      ),
+                    }]}
+                  />
+                )}
+              </Space>
+            </Card>
+          )}
+          <Timeline items={record.events.map(event => ({
+            title: new Date(event.timestamp).toLocaleTimeString('zh-CN', { hour12: false }),
+            content: event.publication
+              ? `${event.message}：${publicationLabels[event.publication.state]}${event.publication.auditRemark ? `（${event.publication.auditRemark}）` : ''}`
+              : event.message,
+          }))} />
+          {record.draft && <ManualPublication key={record.id} draft={record.draft}
+            verified={record.draft.skuVerified === true} publication={record.draft.publication} />}
+        </Space>}
+      </Drawer>
+    </div>
+  );
+}

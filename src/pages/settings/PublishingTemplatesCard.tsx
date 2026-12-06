@@ -1,0 +1,248 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
+import { queryKeys } from '../../query/query-keys';
+import { extensionApi } from '../../shared/extension-api';
+import { DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER } from '../../shared/product-copy-pricing';
+import type { PublishingTemplateItem } from '../../shared/settings';
+
+interface TemplateFormValues {
+  name: string;
+  priceMultiplier: number;
+  isDefault: boolean;
+}
+
+/** 根据编辑/新建意图更新模板列表并确保有且仅有一个默认模板。 */
+function applyTemplateListChange(
+  current: PublishingTemplateItem[],
+  nextItem: PublishingTemplateItem,
+): PublishingTemplateItem[] {
+  const exists = current.some(item => item.id === nextItem.id);
+  const replaced = exists
+    ? current.map(item => (item.id === nextItem.id ? nextItem : item))
+    : [...current, nextItem];
+
+  if (!nextItem.isDefault) {
+    return replaced;
+  }
+  return replaced.map(item => ({
+    ...item,
+    isDefault: item.id === nextItem.id,
+  }));
+}
+
+/** 全局上架模板管理卡片：所有微信小店共用这套模板，支持新建、编辑、复制、设默认与删除。 */
+export default function PublishingTemplatesCard() {
+  const queryClient = useQueryClient();
+  const [form] = Form.useForm<TemplateFormValues>();
+  const [editing, setEditing] = useState<PublishingTemplateItem | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.appSettings.item,
+    queryFn: () => extensionApi.settings.get(),
+  });
+
+  const templates = settingsQuery.data?.publishingTemplates ?? [];
+
+  const saveTemplatesMutation = useMutation({
+    mutationFn: (nextTemplates: PublishingTemplateItem[]) =>
+      extensionApi.settings.update({ publishingTemplates: nextTemplates }),
+    onSuccess: updated => {
+      queryClient.setQueryData(queryKeys.appSettings.item, updated);
+    },
+    onError: error => {
+      message.error(error instanceof Error ? error.message : '保存上架模板失败');
+    },
+  });
+
+  function openCreate() {
+    setEditing(null);
+    form.setFieldsValue({
+      name: '',
+      priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
+      isDefault: templates.length === 0,
+    });
+    setModalOpen(true);
+  }
+
+  function openEdit(item: PublishingTemplateItem) {
+    setEditing(item);
+    form.setFieldsValue({
+      name: item.name,
+      priceMultiplier: item.priceMultiplier,
+      isDefault: item.isDefault,
+    });
+    setModalOpen(true);
+  }
+
+  async function duplicateTemplate(item: PublishingTemplateItem) {
+    const copy: PublishingTemplateItem = {
+      id: crypto.randomUUID(),
+      name: `${item.name} 副本`.slice(0, 40),
+      priceMultiplier: item.priceMultiplier,
+      isDefault: false,
+      updatedAt: Date.now(),
+    };
+    await saveTemplatesMutation.mutateAsync([...templates, copy]);
+    message.success('已复制模板');
+  }
+
+  async function setDefaultTemplate(targetId: string) {
+    const next = templates.map(item => ({
+      ...item,
+      isDefault: item.id === targetId,
+      updatedAt: item.id === targetId ? Date.now() : item.updatedAt,
+    }));
+    await saveTemplatesMutation.mutateAsync(next);
+    message.success('已设为默认模板');
+  }
+
+  async function deleteTemplate(targetId: string) {
+    if (templates.length <= 1) return;
+    const remaining = templates.filter(item => item.id !== targetId);
+    const next = remaining.some(item => item.isDefault)
+      ? remaining
+      : remaining.map((item, index) => ({ ...item, isDefault: index === 0 }));
+    await saveTemplatesMutation.mutateAsync(next);
+    message.success('模板已删除');
+  }
+
+  async function handleModalSubmit(values: TemplateFormValues) {
+    const trimmedName = values.name.trim();
+    const isOnlyOneDefaultEditing = Boolean(editing?.isDefault && !values.isDefault && templates.every(t => t.id === editing.id || !t.isDefault));
+    const nextItem: PublishingTemplateItem = {
+      id: editing?.id ?? crypto.randomUUID(),
+      name: trimmedName,
+      priceMultiplier: values.priceMultiplier,
+      isDefault: isOnlyOneDefaultEditing ? true : Boolean(values.isDefault),
+      updatedAt: Date.now(),
+    };
+
+    await saveTemplatesMutation.mutateAsync(applyTemplateListChange(templates, nextItem));
+    setModalOpen(false);
+    form.resetFields();
+    message.success(editing ? '上架模板已更新' : '上架模板已新建');
+  }
+
+  return (
+    <Card
+      title="上架模板"
+      extra={(
+        <Button type="primary" size="small" onClick={openCreate}>
+          新建模板
+        </Button>
+      )}
+    >
+      <Space orientation="vertical" style={{ width: '100%' }}>
+        <Typography.Text type="secondary">
+          全局共用模板，所有微信小店上架时均可直接选用；各店铺的微信运费模板请在「店铺管理」绑定。
+        </Typography.Text>
+
+        {settingsQuery.error && <Alert type="error" title={settingsQuery.error.message} />}
+        {saveTemplatesMutation.error && <Alert type="error" title={saveTemplatesMutation.error.message} />}
+
+        <Table<PublishingTemplateItem>
+          rowKey="id"
+          size="small"
+          pagination={false}
+          loading={settingsQuery.isPending}
+          dataSource={templates}
+          columns={[
+            {
+              title: '模板名称',
+              dataIndex: 'name',
+              render: (name: string, item) => (
+                <Space size="small">
+                  <span>{name}</span>
+                  {item.isDefault && <Tag color="blue">默认</Tag>}
+                </Space>
+              ),
+            },
+            {
+              title: '价格系数',
+              dataIndex: 'priceMultiplier',
+              width: 120,
+              render: (value: number) => `× ${value}`,
+            },
+            {
+              title: '操作',
+              width: 240,
+              render: (_, item) => (
+                <Space size="small">
+                  <Button size="small" type="link" onClick={() => openEdit(item)}>
+                    编辑
+                  </Button>
+                  <Button size="small" type="link" disabled={saveTemplatesMutation.isPending} onClick={() => void duplicateTemplate(item)}>
+                    复制
+                  </Button>
+                  {!item.isDefault && (
+                    <Button size="small" type="link" disabled={saveTemplatesMutation.isPending} onClick={() => void setDefaultTemplate(item.id)}>
+                      设为默认
+                    </Button>
+                  )}
+                  <Popconfirm
+                    title="确认删除该上架模板？"
+                    okText="删除"
+                    cancelText="取消"
+                    disabled={templates.length <= 1}
+                    onConfirm={() => void deleteTemplate(item.id)}
+                  >
+                    <Button size="small" type="link" danger disabled={templates.length <= 1 || saveTemplatesMutation.isPending}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Space>
+
+      <Modal
+        title={editing ? '编辑上架模板' : '新建上架模板'}
+        open={modalOpen}
+        forceRender
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saveTemplatesMutation.isPending}
+        onOk={() => form.submit()}
+        onCancel={() => {
+          if (!saveTemplatesMutation.isPending) {
+            form.resetFields();
+            setModalOpen(false);
+          }
+        }}
+      >
+        <Form<TemplateFormValues>
+          form={form}
+          layout="vertical"
+          onFinish={values => void handleModalSubmit(values)}
+        >
+          <Form.Item
+            name="name"
+            label="模板名称"
+            rules={[
+              { required: true, whitespace: true, message: '请输入模板名称' },
+              { max: 40, message: '模板名称不超过 40 个字符' },
+            ]}
+          >
+            <Input placeholder="例如：高利润模板 / 常规引流模板" />
+          </Form.Item>
+          <Form.Item
+            name="priceMultiplier"
+            label="价格系数"
+            rules={[{ required: true, type: 'number', min: 0.01, message: '请输入大于 0 的价格系数' }]}
+          >
+            <InputNumber min={0.01} step={0.1} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="isDefault" valuePropName="checked">
+            <Checkbox disabled={Boolean(editing?.isDefault)}>
+              设为默认模板（上架时自动优先选中）
+            </Checkbox>
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}

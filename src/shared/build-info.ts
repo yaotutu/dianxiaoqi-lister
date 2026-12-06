@@ -1,0 +1,1 @@
+export const BUILD_TIME = __DIANXIAOQI_BUILD_TIME__;

@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  resolveWishopAttributes,
+  resolveWishopCategory,
+  resolveWishopCategoryDetail,
+  testWishopServerConnection,
+} from '../src/background/services/wishop-category-client.ts';
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '../src/shared/settings.ts';
+import {
+  getWishopServerOriginPattern,
+  normalizeWishopServerBaseUrl,
+  WISHOP_SERVER_ORIGIN,
+} from '../src/shared/wishop-server.ts';
+import { sampleProductCopyRecord } from './product-copy-fixtures.ts';
+
+function mockSettings(baseUrl = 'http://127.0.0.1:3430', token = ''): () => Promise<AppSettings> {
+  return async () => ({
+    ...DEFAULT_APP_SETTINGS,
+    wishopServer: { baseUrl, token },
+  });
+}
+
+test('sends collected source category and product facts to Wishop new route with Bearer token', async () => {
+  const product = sampleProductCopyRecord({
+    title: '46件套棘轮扳手',
+    category: { source: { id: '50020485', path: ['五金/工具'] } },
+  });
+  const catIds = await resolveWishopCategory(product, {
+    getSettings: mockSettings('https://wishop.internal:3430/', 'secret-alice'),
+    fetch: async (url, init) => {
+      assert.equal(url, 'https://wishop.internal:3430/v1/wx/category/resolve');
+      assert.ok(init);
+      assert.equal(init.method, 'POST');
+      const headers = init.headers as Record<string, string>;
+      assert.equal(headers.Authorization, 'Bearer secret-alice');
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.sourceCategory, '五金/工具');
+      assert.equal(body.sourceCategoryId, '50020485');
+      assert.match(body.description, /46件套棘轮扳手/);
+      return Response.json({
+        catIds: ['10000069', '10000070', '1706'],
+        alternatives: [{ catIds: ['10000069', '10000070', '1708'] }],
+      });
+    },
+  });
+  assert.deepEqual(catIds, [['10000069', '10000070', '1706'], ['10000069', '10000070', '1708']]);
+});
+
+test('matches from product facts when only a root category was collected', async () => {
+  const product = sampleProductCopyRecord({ title: '手动套筒扳手', category: { source: { rootId: '50020485' } } });
+  const paths = await resolveWishopCategory(product, {
+    getSettings: mockSettings(),
+    fetch: async (url, init) => {
+      assert.equal(url, 'http://127.0.0.1:3430/v1/wx/category/resolve');
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.sourceCategory, undefined);
+      assert.equal(body.sourceCategoryId, undefined);
+      assert.match(body.description, /手动套筒扳手/);
+      return Response.json({ catIds: ['10000069', '10000070', '1708'] });
+    },
+  });
+  assert.deepEqual(paths, [['10000069', '10000070', '1708']]);
+});
+
+test('parses unified server error body and requestId on attribute failures', async () => {
+  await assert.rejects(
+    () => resolveWishopAttributes({
+      categoryRule: { catId: '1706', requiredProductAttrs: [{ name: '材质' }] },
+      product: { title: '扳手' },
+    }, {
+      getSettings: mockSettings('http://10.0.0.8:3430', 'bad-token'),
+      fetch: async (url, init) => {
+        assert.equal(url, 'http://10.0.0.8:3430/v1/wx/category/attributes');
+        const headers = init?.headers as Record<string, string>;
+        assert.equal(headers.Authorization, 'Bearer bad-token');
+        return Response.json(
+          { error: { code: 'UNAUTHORIZED', message: '服务令牌无效' }, requestId: 'req-401' },
+          { status: 401 },
+        );
+      },
+    }),
+    /服务令牌无效 \[req-401\]/,
+  );
+});
+
+test('testWishopServerConnection reuses saved token only when baseUrl matches', async () => {
+  const sameUrlResult = await testWishopServerConnection(
+    { baseUrl: 'http://10.0.0.8:3430/' },
+    {
+      getSettings: mockSettings('http://10.0.0.8:3430', 'saved-tok'),
+      fetch: async (url, init) => {
+        assert.equal(url, 'http://10.0.0.8:3430/v1/system/ping');
+        assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer saved-tok');
+        return Response.json({
+          ok: true,
+          user: { id: 'usr_abc123', name: 'alice' },
+          client: 'alice',
+          ready: { db: true, catalog: true, llm: true },
+          requestId: 'req-ping',
+        });
+      },
+    },
+  );
+  assert.equal(sameUrlResult.client, 'alice');
+  assert.deepEqual(sameUrlResult.user, { id: 'usr_abc123', name: 'alice' });
+  assert.equal(sameUrlResult.ready.llm, true);
+
+  // 切换到新地址且未提供 token 时，绝不能把旧地址的 token 发出。
+  await testWishopServerConnection(
+    { baseUrl: 'http://10.0.0.9:3430' },
+    {
+      getSettings: mockSettings('http://10.0.0.8:3430', 'saved-tok'),
+      fetch: async (_url, init) => {
+        assert.equal((init?.headers as Record<string, string>).Authorization, undefined);
+        return Response.json({
+          ok: true,
+          client: 'local',
+          ready: { db: true, catalog: true, llm: false },
+        });
+      },
+    },
+  );
+});
+
+test('uses server-side attribute completion without reading the extension AI settings', async () => {
+  const { generateRuleDrivenWxProductAttributes } = await import('../src/background/services/product-copy-wx-attribute-ai-service.ts');
+  const product = sampleProductCopyRecord();
+  const result = await generateRuleDrivenWxProductAttributes({
+    copyId: product.id,
+    listing: product,
+    categoryRule: {
+      catId: '1706',
+      productAttrs: [{ name: '材质', type: 'select_one', values: ['钢'], required: true, appendAllowed: false }],
+      saleAttrs: [],
+    },
+  }, {
+    getSettings: async () => assert.fail('Should use server-side model configuration'),
+    resolveAttributes: async input => {
+      assert.equal(input.categoryRule.catId, '1706');
+      return { attrs: [{ attrKey: '材质', attrValue: '钢' }] };
+    },
+  });
+  assert.deepEqual(result.attrs, [{ attrKey: '材质', attrValue: '钢' }]);
+});
+
+test('builds Chrome match patterns without port numbers for optional host permissions', () => {
+  assert.equal(WISHOP_SERVER_ORIGIN, 'http://47.94.52.234:12331');
+  assert.equal(normalizeWishopServerBaseUrl(''), 'http://47.94.52.234:12331');
+  assert.equal(getWishopServerOriginPattern(WISHOP_SERVER_ORIGIN), 'http://47.94.52.234/*');
+  assert.equal(getWishopServerOriginPattern('http://192.168.1.10:3430/api'), 'http://192.168.1.10/*');
+  assert.equal(getWishopServerOriginPattern('https://wishop.internal:8443'), 'https://wishop.internal/*');
+});
+
+test('resolveWishopCategoryDetail preserves full server conversion details', async () => {
+  const product = sampleProductCopyRecord({
+    title: '46件套棘轮扳手',
+    category: { source: { id: '50020485', path: ['五金/工具'] } },
+  });
+  const detail = await resolveWishopCategoryDetail(product, {
+    getSettings: mockSettings(),
+    fetch: async (_url, init) => {
+      const sent = JSON.parse(String(init?.body));
+      assert.equal(sent.title, '46件套棘轮扳手');
+      assert.equal(sent.forceRefresh, true);
+      return Response.json({
+        catIds: ['10000069', '10000070', '1706'],
+        names: ['家装建材', '五金工具', '工具组套'],
+        path: '家装建材 / 五金工具 / 工具组套',
+        alternatives: [{ catIds: ['10000069', '10000070', '1708'], path: '家装建材 / 五金工具 / 手动工具' }],
+        conversion: {
+          logId: 42,
+          requestId: 'req-conv-42',
+          sourceCategory: '五金/工具',
+          sourceCategoryId: '50020485',
+          selectedLeafId: '1706',
+          selectedPath: '家装建材 / 五金工具 / 工具组套',
+          alternatives: [{ leafId: '1708', catIds: ['10000069', '10000070', '1708'], path: '家装建材 / 五金工具 / 手动工具' }],
+          cacheHit: false,
+          cacheSource: 'none',
+          forcedRefresh: true,
+          candidateCount: 2,
+          candidates: [
+            { id: '1706', path: '家装建材 / 五金工具 / 工具组套' },
+            { id: '1708', path: '家装建材 / 五金工具 / 手动工具' },
+          ],
+          model: 'wxshop',
+          durationMs: 320,
+          recordedAt: 1700000000000,
+        },
+      });
+    },
+  }, { forceRefresh: true });
+  assert.equal(detail.conversion.logId, 42);
+  assert.equal(detail.conversion.cacheSource, 'none');
+  assert.equal(detail.conversion.forcedRefresh, true);
+  assert.equal(detail.conversion.selectedPath, '家装建材 / 五金工具 / 工具组套');
+  assert.equal(detail.conversion.candidates.length, 2);
+});

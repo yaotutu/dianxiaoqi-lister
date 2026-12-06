@@ -1,0 +1,35 @@
+body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+    'Noto Color Emoji';
+}
+
+#root {
+  height: 100vh;
+}
+
+/* 仅约束工作台各区域的宽度、间距和窄屏换行。 */
+.workspace { min-height: 100vh; }
+.workspace .workspace-header {
+  height: auto;
+  line-height: normal;
+  padding: 8px clamp(12px, 2vw, 24px);
+}
+.workspace-main { min-width: 0; }
+.workspace-brand { display: block; padding: 14px 0; text-align: center; white-space: nowrap; }
+.workspace-toolbar { justify-content: flex-end; }
+.workspace-shop-select { width: 168px; }
+.workspace-content { padding: 16px clamp(12px, 2vw, 24px) 24px; }
+.workspace-page { display: grid; gap: 16px; min-width: 0; }
+.workspace-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.workspace-page-heading h2 { margin-block: 0 4px; }
+.workspace-page .ant-card-head h2 { margin: 0; font-size: inherit; }
+.copy-stage { width: 100%; }
+.copy-link-form { max-width: 740px; }
+.workspace-empty { padding-block: 24px; }
+
+@media (max-width: 760px) {
+  .workspace-toolbar { justify-content: flex-start; }
+}

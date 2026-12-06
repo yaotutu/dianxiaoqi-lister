@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import 'fake-indexeddb/auto';
+import { extensionDb } from '../src/background/db/extension-db.ts';
+import {
+  listProductCopyRecords,
+  removeProductCopyRecord,
+  saveProductCopyRecord,
+} from '../src/background/store/product-copy-record-repository.ts';
+import {
+  getProductCopyCreatedProduct,
+  listProductCopyCreatedProducts,
+  listCreatedProductsForCopy,
+  saveProductCopyPublication,
+  removeProductCopyCreatedProduct,
+  saveProductCopyCreatedProduct,
+} from '../src/background/store/product-copy-created-product-repository.ts';
+import {
+  getProductCopyDefaultSettings,
+  saveProductCopyDefaultSettings,
+} from '../src/background/store/product-copy-default-settings-repository.ts';
+import type { ProductCopyRecord, ProductCopyDefaultSettingsPatch, WxProductDraftCreationResult } from '../src/shared/types.ts';
+import { sampleProductCopyRecord } from './product-copy-fixtures.ts';
+
+function sampleListing(patch: Partial<ProductCopyRecord> = {}): ProductCopyRecord {
+  return sampleProductCopyRecord({ title: '适用kindle充电传输数据线', ...patch });
+}
+
+async function resetDb(): Promise<void> {
+  await extensionDb.delete();
+  await extensionDb.open();
+}
+
+test('product copy records are saved, listed newest first, overwritten by platform item id, and removable', async () => {
+  await resetDb();
+
+  const first = await saveProductCopyRecord(sampleListing({ title: '第一次采集' }));
+  const overwritten = await saveProductCopyRecord(sampleListing({
+    title: '第二次采集',
+    collectedAt: 1700000005000,
+    updatedAt: 1700000005000,
+  }));
+  await saveProductCopyRecord(sampleListing({
+    id: 'taobao:222',
+    identity: {
+      url: 'https://item.taobao.com/item.htm?id=222',
+      platform: 'taobao',
+      itemId: '222',
+    },
+    title: '另一个商品',
+    sourceUrl: 'https://item.taobao.com/item.htm?id=222',
+    collectedAt: 1700000010000,
+    updatedAt: 1700000010000,
+  }));
+
+  assert.equal(first.id, 'taobao:1010211244888');
+  assert.equal(overwritten.id, first.id);
+
+  const listings = await listProductCopyRecords();
+  assert.deepEqual(listings.map(item => item.title), ['另一个商品', '第二次采集']);
+
+  await removeProductCopyRecord('taobao:1010211244888');
+
+  assert.deepEqual((await listProductCopyRecords()).map(item => item.id), ['taobao:222']);
+});
+
+test('created product records track completed product copies per account and copy id', async () => {
+  await resetDb();
+
+  const source = sampleListing();
+  const result: WxProductDraftCreationResult = {
+    accountId: 'account-1',
+    copyId: source.id,
+    productId: '987654321',
+    createTime: '2026-06-01 12:00:00',
+    listing: 0,
+    uploadedImageCount: 5,
+    skuReconciliation: { status: 'verified', expectedSkuCount: 1, actualSkuCount: 1, mismatches: [] },
+  };
+
+  await saveProductCopyCreatedProduct(result, source);
+  const record = await getProductCopyCreatedProduct('account-1', source.id);
+
+  assert.equal(record?.productId, '987654321');
+  assert.equal(record?.skuVerified, true);
+  assert.equal(record?.platform, 'taobao');
+  assert.equal(record?.itemId, '1010211244888');
+  assert.equal(record?.title, source.title);
+
+  await saveProductCopyCreatedProduct({ ...result, accountId: 'account-2', productId: '222' }, source);
+  const online = { state: 'online', status: 5, editStatus: 4 } as const;
+  await saveProductCopyPublication('account-1', source.id, result.productId, online);
+  await saveProductCopyPublication('account-2', source.id, result.productId, online);
+
+  assert.deepEqual((await listProductCopyCreatedProducts('account-1')).map(item => [item.productId, item.publication]), [
+    [result.productId, online],
+  ]);
+  assert.deepEqual((await listProductCopyCreatedProducts('account-2')).map(item => [item.productId, item.publication]), [
+    ['222', undefined],
+  ]);
+
+  assert.deepEqual((await listCreatedProductsForCopy(source.id)).map(item => item.accountId).sort(), ['account-1', 'account-2']);
+
+  await removeProductCopyCreatedProduct('account-1', source.id);
+
+  assert.equal(await getProductCopyCreatedProduct('account-1', source.id), null);
+});
+
+test('product copy default settings are normalized and saved per account', async () => {
+  await resetDb();
+
+  const patch: ProductCopyDefaultSettingsPatch = {
+    expressTemplateId: '977666108004',
+    afterSaleAddressId: '123456',
+    brandId: '2100000000',
+    autoSourceBinding: true,
+    pricing: {
+      multiplier: 1.2,
+      addAmountFen: 123,
+      rounding: 'yuan',
+    },
+    content: {
+      titlePrefix: '现货',
+      titleSuffix: '包邮',
+      mainImageSkipFirst: 1,
+      mainImageSkipLast: 2,
+      detailImageSkipFirst: 3,
+      detailImageSkipLast: 4,
+      maxDetailImages: 20,
+    },
+    sku: {
+      defaultStockNum: 99,
+      unifiedStockNum: 88,
+      zeroStockReplacement: 66,
+      minSkuPriceFen: 500,
+    },
+  };
+
+  await saveProductCopyDefaultSettings('account-1', patch);
+  const settings = await getProductCopyDefaultSettings('account-1');
+
+  assert.equal(settings.accountId, 'account-1');
+  assert.equal(settings.expressTemplateId, '977666108004');
+  assert.equal(settings.autoSourceBinding, true);
+  assert.deepEqual(settings.pricing, patch.pricing);
+  assert.deepEqual(settings.content, patch.content);
+  assert.deepEqual(settings.sku, patch.sku);
+
+  const otherAccountSettings = await getProductCopyDefaultSettings('account-2');
+
+  assert.equal(otherAccountSettings.accountId, 'account-2');
+  assert.equal(otherAccountSettings.pricing.multiplier, 1.5);
+  assert.equal(otherAccountSettings.autoSourceBinding, true);
+});
+
+test('flags source category gaps on save and when reading previously collected products', async () => {
+  await resetDb();
+  const listing = sampleListing({ category: { source: { rootId: '100' } }, missingFields: [] });
+  const saved = await saveProductCopyRecord(listing);
+  assert.ok(saved.missingFields.includes('sourceCategory'));
+
+  await extensionDb.productCopyRecords.put({ ...saved, category: { source: { id: '200' } }, missingFields: [] });
+  const [old] = await listProductCopyRecords();
+  assert.ok(old.missingFields.includes('sourceCategoryPath'));
+  assert.ok(!old.missingFields.includes('sourceCategory'));
+});
+
+test('records publishing attempts before completion and keeps failures alongside prior drafts', async () => {
+  const { runDraftPublishingAttempt, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
+  await resetDb();
+  const record = await saveProductCopyRecord(sampleListing());
+  const input = { accountId: 'shop-1', copyId: record.id };
+  await assert.rejects(runDraftPublishingAttempt(input, async progress => {
+    progress('正在匹配微信类目');
+    assert.equal((await listPublishingRecords(input.accountId))[0].status, 'running');
+    throw new Error('模型请求超时');
+  }), /模型请求超时/);
+  await runDraftPublishingAttempt(input, async (_progress, captureTemplate) => {
+    captureTemplate({ priceMultiplier: 1.5, expressTemplateId: '88' });
+    return { productId: '12345' };
+  });
+  const records = await listPublishingRecords(input.accountId);
+  assert.deepEqual(new Set(records.map(row => row.status)), new Set(['failed', 'created']));
+  assert.ok(records.find(row => row.status === 'failed')?.events.some(event => event.message === '正在匹配微信类目'));
+  assert.equal(records.find(row => row.status === 'created')?.productId, '12345');
+  assert.deepEqual(records.find(row => row.status === 'created')?.template, { priceMultiplier: 1.5, expressTemplateId: '88' });
+});
+
+test('continues a legacy draft timeline through publication and deletion', async () => {
+  const { listPublishingRecords, recordPublishingChange } = await import('../src/background/services/product-copy-publishing-records.ts');
+  await resetDb();
+  const source = sampleListing();
+  const draft = await saveProductCopyCreatedProduct({
+    accountId: 'shop-1', copyId: source.id, productId: '12345', listing: 0, uploadedImageCount: 3,
+  }, source);
+  const publication = { state: 'reviewing', status: 0, editStatus: 2 } as const;
+  await recordPublishingChange(draft, '提交审核完成', { publication });
+  const [active] = await listPublishingRecords('shop-1', source.id);
+  assert.equal(active.draft?.productId, draft.productId);
+  assert.equal(active.events.at(-1)?.publication?.state, 'reviewing');
+  await removeProductCopyCreatedProduct(draft.accountId, draft.copyId);
+  await recordPublishingChange(draft, '已删除草稿', { deleted: true });
+  const [deleted] = await listPublishingRecords('shop-1', source.id);
+  assert.equal(deleted.status, 'deleted');
+  assert.equal(deleted.draft, undefined);
+  assert.equal(deleted.events.length, 3);
+});
+
+test('updates only the two template fields for the selected shop', async () => {
+  const { saveProductPublishingTemplate } = await import('../src/background/store/product-copy-default-settings-repository.ts');
+  await resetDb();
+  await saveProductCopyDefaultSettings('shop-a', {
+    afterSaleAddressId: '88',
+    pricing: { multiplier: 1.5, addAmountFen: 25, rounding: 'cent' },
+  });
+  await saveProductPublishingTemplate('shop-a', { priceMultiplier: 1.8, expressTemplateId: '123' });
+  const settings = await getProductCopyDefaultSettings('shop-a');
+  assert.equal(settings.expressTemplateId, '123');
+  assert.equal(settings.afterSaleAddressId, '88');
+  assert.deepEqual(settings.pricing, { multiplier: 1.8, addAmountFen: 25, rounding: 'cent' });
+  assert.equal((await getProductCopyDefaultSettings('shop-b')).pricing.multiplier, 1.5);
+});
+
+test('publishing requires a bound store freight template and explicit current selection', async () => {
+  const { requireProductPublishingTemplate } = await import('../src/background/store/product-copy-default-settings-repository.ts');
+  await resetDb();
+  await assert.rejects(requireProductPublishingTemplate('shop-a'), /店铺管理.*绑定/);
+  await saveProductCopyDefaultSettings('shop-a', { expressTemplateId: '123' });
+  await assert.rejects(requireProductPublishingTemplate('shop-a'), /请选择上架模板/);
+  await assert.rejects(requireProductPublishingTemplate('shop-a', { expressTemplateId: '456', priceMultiplier: 1.5 }), /已变更/);
+  assert.equal((await requireProductPublishingTemplate('shop-a', { expressTemplateId: '123', priceMultiplier: 1.5 })).expressTemplateId, '123');
+});
+
+test('keeps the bound freight template name when editing the shop price multiplier', async () => {
+  const { bindProductPublishingFreightTemplate, saveProductPublishingTemplate } = await import('../src/background/store/product-copy-default-settings-repository.ts');
+  await resetDb();
+  await bindProductPublishingFreightTemplate('shop-a', '123', '  全国包邮 ');
+  await saveProductPublishingTemplate('shop-a', { priceMultiplier: 1.8 });
+  const saved = await getProductCopyDefaultSettings('shop-a');
+  assert.equal(saved.expressTemplateId, '123');
+  assert.equal(saved.expressTemplateName, '全国包邮');
+});
+
+test('normalizes global publishing templates and validates selected template against global list', async () => {
+  const { normalizePublishingTemplates } = await import('../src/shared/settings.ts');
+  const { requireProductPublishingTemplate } = await import('../src/background/store/product-copy-default-settings-repository.ts');
+
+  const fallback = normalizePublishingTemplates([]);
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0]?.isDefault, true);
+  assert.equal(fallback[0]?.name, '默认模板');
+
+  const normalized = normalizePublishingTemplates([
+    { id: 't1', name: '  高利润 ', priceMultiplier: 2.2, isDefault: false, updatedAt: 1 },
+    { id: 't1', name: '重复ID应被过滤', priceMultiplier: 3, isDefault: true, updatedAt: 2 },
+    { id: 't2', name: '引流', priceMultiplier: 1.2, isDefault: true, updatedAt: 3 },
+    { id: 't3', name: '主推', priceMultiplier: 1.6, isDefault: true, updatedAt: 4 },
+  ]);
+  assert.equal(normalized.length, 3);
+  assert.equal(normalized.filter(item => item.isDefault).length, 1);
+  assert.equal(normalized[1]?.isDefault, true);
+
+  await resetDb();
+  await saveProductCopyDefaultSettings('shop-a', { expressTemplateId: '123', pricing: { multiplier: 1.5, addAmountFen: 0, rounding: 'cent' } });
+  const resolved = await requireProductPublishingTemplate(
+    'shop-a',
+    { id: 't1', name: '高利润', expressTemplateId: '123', priceMultiplier: 2.2 },
+    normalized,
+  );
+  assert.equal(resolved.pricing.multiplier, 2.2);
+
+  await assert.rejects(
+    requireProductPublishingTemplate(
+      'shop-a',
+      { id: 't1', name: '高利润', expressTemplateId: '123', priceMultiplier: 1.9 },
+      normalized,
+    ),
+    /已变更/,
+  );
+});

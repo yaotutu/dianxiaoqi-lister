@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tag, Typography } from 'antd';
+import { queryKeys } from '../../query/query-keys';
+import { extensionApi } from '../../shared/extension-api';
+import type { ProductCopyBatchCommand, ProductCopyBatchItem, ProductCopyRecord } from '../../shared/types';
+
+const batchKey = ['productCopy', 'batch'] as const;
+const statusLabels = { pending: '待采集', collecting: '采集中', completed: '已保存', failed: '失败' };
+
+interface ProductCollectionPageProps {
+  onGoLibrary?: () => void;
+}
+
+type SingleCollectStatus =
+  | { type: 'info'; message: string }
+  | { type: 'warning'; message: string }
+  | { type: 'error'; message: string }
+  | { type: 'success'; message: string; product: ProductCopyRecord };
+
+/** 商品采集页：合并单链接即时采集和批量队列采集，只负责把商品采到本地库。 */
+export default function ProductCollectionPage({ onGoLibrary }: ProductCollectionPageProps) {
+  const client = useQueryClient();
+  const [singleForm] = Form.useForm<{ url: string }>();
+  const [batchForm] = Form.useForm<{ links: string; intervalMinutes: number }>();
+  const [singleStatus, setSingleStatus] = useState<SingleCollectStatus | null>(null);
+  const [singleBusy, setSingleBusy] = useState(false);
+
+  const batch = useQuery({ queryKey: batchKey, queryFn: extensionApi.productCopy.getBatch, refetchInterval: 2000 });
+  const command = useMutation({
+    mutationFn: extensionApi.productCopy.updateBatch,
+    onSuccess: (state, input) => {
+      client.setQueryData(batchKey, state);
+      if (input.action === 'add') batchForm.resetFields(['links']);
+      void client.invalidateQueries({ queryKey: batchKey });
+    },
+  });
+  const send = (input: ProductCopyBatchCommand) => command.mutate(input);
+  const state = batch.data;
+  const savedInterval = state?.intervalMinutes;
+
+  useEffect(() => {
+    if (savedInterval !== undefined && !batchForm.isFieldTouched('intervalMinutes')) {
+      batchForm.setFieldValue('intervalMinutes', savedInterval);
+    }
+  }, [batchForm, savedInterval]);
+
+  useEffect(() => {
+    const offCompleted = extensionApi.productCopy.onCompleted(record => {
+      setSingleBusy(false);
+      setSingleStatus({
+        type: 'success',
+        message: `已采集并保存到本地商品：${record.title || record.id}`,
+        product: record,
+      });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+    });
+    const offCurrentSaved = extensionApi.productCopy.onCurrentPageSaved(record => {
+      setSingleBusy(false);
+      setSingleStatus({
+        type: 'success',
+        message: `当前页商品已保存到本地商品：${record.title || record.id}`,
+        product: record,
+      });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+    });
+    const offFailed = extensionApi.productCopy.onFailed(payload => {
+      setSingleBusy(false);
+      setSingleStatus({
+        type: 'error',
+        message: `采集失败：${payload.error}`,
+      });
+    });
+    const offChallenge = extensionApi.productCopy.onChallenge(payload => {
+      setSingleStatus({
+        type: 'warning',
+        message: `${payload.reason || '检测到淘宝安全验证'}，请在工作标签页完成验证后自动继续`,
+      });
+    });
+    return () => {
+      offCompleted();
+      offCurrentSaved();
+      offFailed();
+      offChallenge();
+    };
+  }, [client]);
+
+  const singleOpenMutation = useMutation({
+    mutationFn: (url: string) => extensionApi.productCopy.open({ url: url.trim() }),
+    onMutate: () => {
+      setSingleBusy(true);
+      setSingleStatus({ type: 'info', message: '正在打开淘宝工作页采集商品详情，请稍候…' });
+    },
+    onSuccess: session => {
+      if (session.status === 'completed') {
+        setSingleBusy(false);
+        void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      } else if (session.status === 'waiting-user-verification') {
+        setSingleStatus({
+          type: 'warning',
+          message: session.lastError || '请在淘宝工作页完成安全验证',
+        });
+      }
+      singleForm.resetFields(['url']);
+    },
+    onError: error => {
+      setSingleBusy(false);
+      setSingleStatus({
+        type: 'error',
+        message: error instanceof Error ? error.message : '无法发起商品采集',
+      });
+    },
+  });
+
+  return (
+    <div className="workspace-page">
+      <Card title="单链接即时采集">
+        <Space orientation="vertical" style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            粘贴淘宝或天猫商品链接立即采入「本地商品」；也可以在浏览器打开淘宝商品页时点击页面浮窗一键采集当前页。
+          </Typography.Text>
+          <Form form={singleForm} layout="inline" onFinish={values => singleOpenMutation.mutate(values.url)} style={{ rowGap: 8 }}>
+            <Form.Item
+              name="url"
+              rules={[{ required: true, whitespace: true, message: '请输入淘宝或天猫商品详情链接' }]}
+              style={{ flex: 1, minWidth: 320 }}
+            >
+              <Input placeholder="https://item.taobao.com/item.htm?id=..." allowClear />
+            </Form.Item>
+            <Form.Item>
+              <Button type="primary" htmlType="submit" loading={singleOpenMutation.isPending || singleBusy}>
+                立即采集
+              </Button>
+            </Form.Item>
+          </Form>
+          {singleStatus && (
+            <Alert
+              showIcon
+              type={singleStatus.type}
+              title={singleStatus.message}
+              action={singleStatus.type === 'success' && onGoLibrary ? (
+                <Button size="small" type="primary" onClick={onGoLibrary}>
+                  去本地商品查看
+                </Button>
+              ) : undefined}
+            />
+          )}
+        </Space>
+      </Card>
+
+      <Card title="批量队列采集" extra={(
+        <Button loading={command.isPending} disabled={!state?.running && !state?.items.some(item => item.status === 'pending' || item.status === 'collecting')}
+          onClick={() => send({ action: state?.running ? 'pause' : 'resume' })}>
+          {state?.running ? '暂停队列' : '开始 / 继续采集'}
+        </Button>
+      )}>
+        <Form form={batchForm} layout="vertical" initialValues={{ intervalMinutes: state?.intervalMinutes ?? 2 }}
+          onFinish={values => send({ action: 'add', ...values })}>
+          <Form.Item name="links" label="淘宝 / 天猫商品链接（每行一个）" rules={[{ required: true, whitespace: true }]}>
+            <Input.TextArea rows={4} placeholder="每行粘贴一个商品详情链接，相同商品只入队一次" />
+          </Form.Item>
+          <Form.Item name="intervalMinutes" label="采集间隔（分钟）" rules={[{ required: true }]}>
+            <InputNumber min={1} max={60} precision={0} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={command.isPending}>加入队列</Button>
+        </Form>
+        {state?.pauseReason && <Alert showIcon type="warning" title={state.pauseReason} />}
+        {(command.error || batch.error) && <Alert showIcon type="error" title={(command.error || batch.error)?.message} />}
+        <Table<ProductCopyBatchItem> rowKey="key" size="small" loading={batch.isPending} dataSource={state?.items ?? []}
+          scroll={{ x: 580 }} pagination={{ pageSize: 10 }} columns={[
+            { title: '商品链接', dataIndex: 'url', ellipsis: true },
+            { title: '状态', width: 100, render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
+            { title: '失败原因', dataIndex: 'error', width: 230 },
+            { title: '操作', width: 90, render: (_, item) => item.status === 'failed' && (
+              <Button size="small" disabled={command.isPending} onClick={() => send({ action: 'retry', key: item.key })}>重试</Button>
+            ) },
+          ]} />
+      </Card>
+    </div>
+  );
+}

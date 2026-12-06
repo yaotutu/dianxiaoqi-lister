@@ -1,27 +1,35 @@
-name: Build
+name: Build & Auto Release
 
 on:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
   pull_request:
     branches:
       - main
   workflow_dispatch:
 
+# 串行发布，避免短时间内连续两次推送导致版本号或 main 推送冲突
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build extension
+  build-and-release:
+    name: Build and publish extension
     runs-on: ubuntu-latest
+    # 跳过由本工作流回写的版本提交，防止无限循环触发
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]') }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,18 +46,38 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build Chrome extension
+      - name: Build extension (PR check only)
+        if: github.event_name == 'pull_request'
         run: npm run build
 
-      - name: Package Chrome extension
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Bump patch version
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
+          npm version patch --no-git-tag-version
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Build and package Chrome extension
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          npm run build
           npm run zip
           mkdir -p release
-          VERSION=$(node -p "require('./package.json').version")
-          cp output/*.zip "release/dianxiaoqi-lister-v${VERSION}.zip"
-          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
-          echo "ZIP_PATH=release/dianxiaoqi-lister-v${VERSION}.zip" >> "$GITHUB_ENV"
+          ZIP_SRC=$(ls -1 output/*-chrome.zip output/*.zip 2>/dev/null | head -n 1)
+          test -n "$ZIP_SRC"
+          ZIP_PATH="release/dianxiaoqi-lister-v${VERSION}.zip"
+          cp "$ZIP_SRC" "$ZIP_PATH"
+          echo "ZIP_PATH=${ZIP_PATH}" >> "$GITHUB_ENV"
+
+      - name: Commit bumped version and push tag
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "chore(release): v${VERSION} [skip ci]"
+          git tag "v${VERSION}"
+          git push origin HEAD:main --follow-tags
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -59,7 +87,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release package artifact
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: dianxiaoqi-lister-v${{ env.VERSION }}
@@ -67,9 +95,10 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
           name: Dianxiaoqi Lister v${{ env.VERSION }}
           files: ${{ env.ZIP_PATH }}
           draft: false

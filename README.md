@@ -45,8 +45,7 @@ npm run verify
 
 ## Release
 
-```bash
-npm run push
-```
+现在已配置 **推送 `main` 即自动升版并发布**：
 
-This validates and builds the extension locally, bumps the patch version with `npm version patch`, pushes the version commit and tag, then lets GitHub Actions build the zip package and publish a GitHub Release from the `v*` tag.
+1. 日常改动直接提交并推送到 `main`（推送前先执行 `git pull --rebase` 同步上一次 CI 自动回写的版本号提交）。
+2. GitHub Actions（[.github/workflows/build.yml](.github/workflows/build.yml)）会自动运行 `npm run compile` 与 `npm test`，通过后自动执行 patch 版本号 `+1`、重新打包 `output/chrome-mv3` 与 `.zip`、回写版本提交并创建 `v<version>` tag，最后自动发布到 GitHub Releases。

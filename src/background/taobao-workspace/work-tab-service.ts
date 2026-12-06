@@ -3,7 +3,7 @@ import type { TaobaoWorkspaceRole } from '../../shared/types';
 const TAOBAO_TASK_HOME_URL = 'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm';
 const TAOBAO_SHIPPING_HOME_URL = 'https://www.taobao.com/';
 
-const TASK_GROUP_TITLE = '店小七 · 商品采集';
+const TASK_GROUP_TITLE = '店小七上货 · 商品采集';
 const workspaceTabIds: Partial<Record<TaobaoWorkspaceRole, number>> = {};
 
 /** 后台从 Chrome 会话存储恢复任务时，继续复用原工作页。 */

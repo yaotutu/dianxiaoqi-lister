@@ -21,7 +21,7 @@ const HOST_PERMISSIONS = [
   'https://*.alicdn.com/*',
   'https://*.taobaocdn.com/*',
   'https://*.tbcdn.cn/*',
-  // 默认 Wishop 后端（公网 47.94.52.234:12331），以及现有 AI 属性补齐服务。
+  // 默认店小七服务端（公网 47.94.52.234:12331），以及现有 AI 属性补齐服务。
   `${wishopServerUrl.protocol}//${wishopServerUrl.hostname}/*`,
   `${aiServiceUrl.protocol}//${aiServiceUrl.hostname}/*`,
 ];
@@ -72,14 +72,14 @@ export default defineConfig({
     server: { host: '127.0.0.1', port: 19340, origin: 'http://127.0.0.1:19340', strictPort: true },
   },
   manifest: {
-    name: '店小七',
-    description: '店小七：把淘宝商品复制到微信小店',
+    name: '店小七上货',
+    description: '店小七上货：把淘宝/天猫商品采集并批量上架到微信小店',
     version: packageJson.version,
     permissions: EXTENSION_PERMISSIONS,
     host_permissions: HOST_PERMISSIONS,
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
-      default_title: '打开店小七',
+      default_title: '打开店小七上货',
     },
   },
 });

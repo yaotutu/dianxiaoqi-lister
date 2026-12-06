@@ -4,13 +4,13 @@ import type { TaobaoWorkspaceRole } from '../../../shared/types';
 const SHIPPING_WORK_NOTICE_HIDDEN_KEY = 'taobaoShippingWorkNoticeHidden';
 
 function workTabTitle(role: TaobaoWorkspaceRole): string {
-  return role === 'shipping' ? '店小七 · 下单工作页' : '店小七 · 后台任务页';
+  return role === 'shipping' ? '店小七上货 · 下单工作页' : '店小七上货 · 后台任务页';
 }
 
 function workTabDescription(_role: TaobaoWorkspaceRole): string {
   // 文案保持通用：不绑定具体业务场景（下单/读物流/退款/采集等），
   // 否则每新增一个使用该工作页的场景都得回来改这里。
-  return '这是店小七的工作页，插件会自动使用它完成淘宝相关操作，你一般无需手动处理这里的内容。';
+  return '这是店小七上货的工作页，插件会自动使用它完成淘宝相关操作，你一般无需手动处理这里的内容。';
 }
 
 function faviconDataUrl(): string {

@@ -32,6 +32,7 @@ async function resetDb(): Promise<void> {
 }
 
 test('product copy records are saved, listed newest first, overwritten by platform item id, and removable', async () => {
+  assert.equal(extensionDb.name, 'dianxiaoqi-lister');
   await resetDb();
 
   const first = await saveProductCopyRecord(sampleListing({ title: '第一次采集' }));

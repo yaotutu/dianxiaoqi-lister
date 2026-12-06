@@ -22,7 +22,7 @@ test('product collection, library, publishing records, and settings form a singl
   const libraryPage = source('src/pages/product-library/ProductLibraryPage.tsx');
   const publishingPage = source('src/pages/product-publishing/ProductPublishingPage.tsx');
 
-  // 旧版 4 步发品向导已经下线，全部上架统一通过本地商品工作台 + Wishop 服务端完成。
+  // 旧版 4 步发品向导已经下线，全部上架统一通过本地商品工作台 + 店小七服务端完成。
   assert.equal(existsSync(resolve(root, 'src/pages/product-copy/ProductCopyPage.tsx')), false);
   assert.doesNotMatch(layout, /ProductCopyPage/);
   assert.match(layout, /<WishopServerIndicator/);

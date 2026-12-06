@@ -9,7 +9,7 @@ interface WishopServerIndicatorProps {
   onClick?: () => void;
 }
 
-/** 顶部栏 Wishop 服务端在线与模型就绪状态指示器，点击可跳转设置页。 */
+/** 顶部栏店小七服务端在线与模型就绪状态指示器，点击可跳转设置页。 */
 export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ onClick }) => {
   const settingsQuery = useQuery({
     queryKey: queryKeys.appSettings.item,
@@ -33,7 +33,7 @@ export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ on
   }
 
   if (pingQuery.isError || !pingQuery.data) {
-    const title = pingQuery.error instanceof Error ? pingQuery.error.message : '无法连接 Wishop 服务端';
+    const title = pingQuery.error instanceof Error ? pingQuery.error.message : '无法连接店小七服务端';
     const isAuthError = /令牌|401|UNAUTHORIZED/iu.test(title);
     return (
       <Tag color={isAuthError ? 'warning' : 'error'} style={style} title={title} onClick={onClick}>

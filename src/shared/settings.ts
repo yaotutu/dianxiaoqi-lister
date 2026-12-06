@@ -42,7 +42,7 @@ export interface ViolationWordsSettings {
   defaultWordsEnabled: boolean;
 }
 
-/** 团队自建 Wishop 服务端连接配置。 */
+/** 团队自建店小七服务端连接配置。 */
 export interface WishopServerSettings {
   baseUrl: string;
   token: string;

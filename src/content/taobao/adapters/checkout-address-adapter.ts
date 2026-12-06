@@ -9,27 +9,27 @@ export interface CheckoutAddressFillResult {
 }
 
 interface CheckoutAddressFillRequest {
-  source: 'dianxiaoqi-extension';
+  source: 'dianxiaoqi-lister';
   type: 'dianxiaoqi:checkoutAddress:fill';
   requestId: string;
   address: OrderAddressInfo;
 }
 
 interface CheckoutAddressPingRequest {
-  source: 'dianxiaoqi-extension';
+  source: 'dianxiaoqi-lister';
   type: 'dianxiaoqi:checkoutAddress:ping';
   requestId: string;
 }
 
 interface CheckoutAddressFillResponse {
-  source: 'dianxiaoqi-extension';
+  source: 'dianxiaoqi-lister';
   type: 'dianxiaoqi:checkoutAddress:filled';
   requestId: string;
   result: CheckoutAddressFillResult;
 }
 
 interface CheckoutAddressReadyResponse {
-  source: 'dianxiaoqi-extension';
+  source: 'dianxiaoqi-lister';
   type: 'dianxiaoqi:checkoutAddress:ready';
   requestId?: string;
 }
@@ -270,7 +270,7 @@ export function installCheckoutAddressFrameBridge(): void {
 
   const postReady = (requestId?: string): void => {
     const response: CheckoutAddressReadyResponse = {
-      source: 'dianxiaoqi-extension',
+      source: 'dianxiaoqi-lister',
       type: 'dianxiaoqi:checkoutAddress:ready',
       requestId,
     };
@@ -279,7 +279,7 @@ export function installCheckoutAddressFrameBridge(): void {
 
   window.addEventListener('message', event => {
     const data = event.data as Partial<CheckoutAddressFillRequest | CheckoutAddressPingRequest>;
-    if (data?.source !== 'dianxiaoqi-extension' || !data.requestId) return;
+    if (data?.source !== 'dianxiaoqi-lister' || !data.requestId) return;
     if (data.type === 'dianxiaoqi:checkoutAddress:ping') {
       postReady(data.requestId);
       return;
@@ -288,7 +288,7 @@ export function installCheckoutAddressFrameBridge(): void {
     const requestId = data.requestId;
     void fillAddressFrame(data.address).then(result => {
       const response: CheckoutAddressFillResponse = {
-        source: 'dianxiaoqi-extension',
+        source: 'dianxiaoqi-lister',
         type: 'dianxiaoqi:checkoutAddress:filled',
         requestId,
         result,
@@ -322,7 +322,7 @@ export async function fillTaobaoCheckoutAddress(address: OrderAddressInfo): Prom
 
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const message: CheckoutAddressFillRequest = {
-    source: 'dianxiaoqi-extension',
+    source: 'dianxiaoqi-lister',
     type: 'dianxiaoqi:checkoutAddress:fill',
     requestId,
     address,
@@ -331,12 +331,12 @@ export async function fillTaobaoCheckoutAddress(address: OrderAddressInfo): Prom
   return new Promise(resolve => {
     const timer = window.setTimeout(() => {
       window.removeEventListener('message', handleMessage);
-      resolve({ filledFields: [], warnings: ['地址 iframe 未响应：请在扩展管理页重新加载店小七，并重新打开淘宝下单页'] });
+      resolve({ filledFields: [], warnings: ['地址 iframe 未响应：请在扩展管理页重新加载店小七上货，并重新打开淘宝下单页'] });
     }, 5000);
 
     function handleMessage(event: MessageEvent): void {
       const data = event.data as Partial<CheckoutAddressFillResponse>;
-      if (data?.source !== 'dianxiaoqi-extension' || data.type !== 'dianxiaoqi:checkoutAddress:filled' || data.requestId !== requestId || !data.result) return;
+      if (data?.source !== 'dianxiaoqi-lister' || data.type !== 'dianxiaoqi:checkoutAddress:filled' || data.requestId !== requestId || !data.result) return;
       window.clearTimeout(timer);
       window.removeEventListener('message', handleMessage);
       resolve(data.result);
@@ -350,7 +350,7 @@ export async function fillTaobaoCheckoutAddress(address: OrderAddressInfo): Prom
 function waitForAddressFrameBridge(frameWindow: Window): Promise<boolean> {
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const message: CheckoutAddressPingRequest = {
-    source: 'dianxiaoqi-extension',
+    source: 'dianxiaoqi-lister',
     type: 'dianxiaoqi:checkoutAddress:ping',
     requestId,
   };
@@ -367,7 +367,7 @@ function waitForAddressFrameBridge(frameWindow: Window): Promise<boolean> {
 
     function handleMessage(event: MessageEvent): void {
       const data = event.data as Partial<CheckoutAddressReadyResponse>;
-      if (data?.source !== 'dianxiaoqi-extension' || data.type !== 'dianxiaoqi:checkoutAddress:ready') return;
+      if (data?.source !== 'dianxiaoqi-lister' || data.type !== 'dianxiaoqi:checkoutAddress:ready') return;
       if (data.requestId && data.requestId !== requestId) return;
       window.clearInterval(interval);
       window.clearTimeout(timer);

@@ -259,7 +259,7 @@ function runProbe(source: TaobaoLoginSource, open: () => Promise<chrome.tabs.Tab
 export async function openTaobaoLoginPage(): Promise<void> {
   try {
     await restoreProductCopySession();
-    if (hasTaobaoWorkTasks()) throw new Error('请在当前店小七工作页处理登录或等待采集结束');
+    if (hasTaobaoWorkTasks()) throw new Error('请在当前店小七上货工作页处理登录或等待采集结束');
     await runTaobaoWorkTask(lease => runProbe('pre-action-probe', () => lease.open(undefined, true)));
     logger.info('已打开淘宝登录页供用户登录');
   } catch (error) {

@@ -56,7 +56,7 @@ function buildAuthHeaders(token: string, extra?: Record<string, string>): Record
   return headers;
 }
 
-/** 统一解析 Wishop 服务端错误响应体（兼容新结构 { error: { code, message }, requestId }）。 */
+/** 统一解析店小七服务端错误响应体（兼容新结构 { error: { code, message }, requestId }）。 */
 function formatServerError(response: Response, payload: unknown, prefix: string): Error {
   const record = (payload && typeof payload === 'object' ? payload : null) as ServerErrorPayload | null;
   const nestedError = record?.error && typeof record.error === 'object'
@@ -72,7 +72,7 @@ function formatServerError(response: Response, payload: unknown, prefix: string)
 
   let detail = serverMessage || `HTTP ${response.status}`;
   if (response.status === 401) {
-    detail = serverMessage || '服务端访问令牌无效或缺失，请在设置页检查 Wishop 服务端配置';
+    detail = serverMessage || '服务端访问令牌无效或缺失，请在设置页检查店小七服务端配置';
   }
   const suffix = requestId ? ` [${requestId}]` : '';
   return new Error(`${prefix}：${detail}${suffix}`);
@@ -189,7 +189,7 @@ export async function resolveWishopCategoryDetail(
     }),
     signal: AbortSignal.timeout(25_000),
   }).catch(() => {
-    throw new Error('无法连接 Wishop 服务端，请确认服务已启动或检查设置页服务地址');
+    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
   });
 
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
@@ -198,7 +198,7 @@ export async function resolveWishopCategoryDetail(
   }
 
   const catIds = payload?.catIds;
-  if (!isCategoryPath(catIds)) throw new Error('Wishop 类目服务未返回有效的微信类目路径');
+  if (!isCategoryPath(catIds)) throw new Error('店小七服务端未返回有效的微信类目路径');
   const parent = catIds.slice(0, -1).join('/');
   const alternatives: unknown[] = Array.isArray(payload?.alternatives) ? payload.alternatives : [];
   const paths = [catIds];
@@ -239,7 +239,7 @@ export async function resolveWishopCategory(
   return result.paths;
 }
 
-/** 由 Wishop 服务端调用已配置的模型，扩展无需模型密钥。 */
+/** 由店小七服务端调用已配置的模型，扩展无需模型密钥。 */
 export async function resolveWishopAttributes(
   input: RuleDrivenAttributeFacts,
   deps?: WishopClientDependencies,
@@ -257,18 +257,18 @@ export async function resolveWishopAttributes(
     }),
     signal: AbortSignal.timeout(95_000),
   }).catch(() => {
-    throw new Error('无法连接 Wishop 服务端，请确认服务已启动或检查设置页服务地址');
+    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
   });
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw formatServerError(response, payload, 'Wishop 商品必填属性匹配失败');
+    throw formatServerError(response, payload, '店小七服务端商品必填属性匹配失败');
   }
   return payload;
 }
 
 /**
- * 测试 Wishop 服务端连通性与访问令牌：
+ * 测试店小七服务端连通性与访问令牌：
  * - 若表单未输入新 Token 且地址未变，安全复用已保存的 Token；地址已变更时不带旧 Token，防止泄露。
  */
 export async function testWishopServerConnection(
@@ -292,16 +292,16 @@ export async function testWishopServerConnection(
     headers: buildAuthHeaders(effectiveToken),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => {
-    throw new Error('无法连接到 Wishop 服务端，请确认地址正确且服务已启动');
+    throw new Error('无法连接到店小七服务端，请确认地址正确且服务已启动');
   });
 
   const payload = await response.json().catch(() => null) as Partial<WishopServerConnectionTestResult> | null;
   if (!response.ok) {
-    throw formatServerError(response, payload, 'Wishop 服务端连接测试失败');
+    throw formatServerError(response, payload, '店小七服务端连接测试失败');
   }
 
   if (!payload?.ok || !payload.ready) {
-    throw new Error('Wishop 服务端返回了非预期的健康检查响应');
+    throw new Error('店小七服务端返回了非预期的健康检查响应');
   }
 
   const rawUser = payload.user && typeof payload.user === 'object'

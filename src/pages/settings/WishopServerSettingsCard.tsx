@@ -33,7 +33,7 @@ async function ensureHostPermission(baseUrl: string): Promise<string> {
   return normalizedUrl;
 }
 
-/** 团队自建 Wishop 服务端配置卡片：支持设置服务地址、访问 Token 与在线连通性测试。 */
+/** 团队自建店小七服务端配置卡片：支持设置服务地址、访问 Token 与在线连通性测试。 */
 export default function WishopServerSettingsCard() {
   const [form] = Form.useForm<WishopServerFormValues>();
   const queryClient = useQueryClient();
@@ -86,10 +86,10 @@ export default function WishopServerSettingsCard() {
         token: '',
       });
       setTestResult(null);
-      message.success('Wishop 服务端配置已保存');
+      message.success('店小七服务端配置已保存');
     },
     onError: error => {
-      const text = error instanceof Error ? error.message : '保存 Wishop 服务端配置失败';
+      const text = error instanceof Error ? error.message : '保存店小七服务端配置失败';
       setPermissionError(text);
     },
   });
@@ -110,7 +110,7 @@ export default function WishopServerSettingsCard() {
     },
     onError: error => {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
-      const text = error instanceof Error ? error.message : 'Wishop 服务端连接测试失败';
+      const text = error instanceof Error ? error.message : '店小七服务端连接测试失败';
       setPermissionError(text);
     },
   });
@@ -130,12 +130,12 @@ export default function WishopServerSettingsCard() {
 
   return (
     <Card
-      title="Wishop 服务端"
+      title="店小七服务端"
       extra={hasSavedToken ? <Tag color="green">已配置令牌</Tag> : <Tag>未配置令牌</Tag>}
     >
       <Space orientation="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">
-          用于集中处理微信类目匹配、商品必填属性补齐等服务端能力。默认连接公网 Wishop 服务端（{WISHOP_SERVER_ORIGIN}）；如需切换其他环境（如本机开发服务 http://127.0.0.1:3430），可直接修改地址并填写对应访问令牌。
+          用于集中处理微信类目匹配、商品必填属性补齐等服务端能力。默认连接公网店小七服务端（{WISHOP_SERVER_ORIGIN}）；如需切换其他环境（如本机开发服务 http://127.0.0.1:3430），可直接修改地址并填写对应访问令牌。
         </Typography.Text>
 
         {settingsQuery.error && <Alert type="error" title={settingsQuery.error.message} />}
@@ -161,7 +161,7 @@ export default function WishopServerSettingsCard() {
             name="baseUrl"
             label="服务端地址"
             rules={[
-              { required: true, whitespace: true, message: '请输入 Wishop 服务端地址' },
+              { required: true, whitespace: true, message: '请输入店小七服务端地址' },
               {
                 validator: async (_, value: string) => {
                   if (!value?.trim()) return;

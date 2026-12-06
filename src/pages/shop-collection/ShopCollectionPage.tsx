@@ -43,7 +43,7 @@ export default function ShopCollectionPage() {
       {result && <>
         <Alert type={result.reason === 'complete' ? 'success' : 'warning'} title={`${statusText[result.reason]}（${result.links.length} 条）`} />
         {waiting && <>
-          <Typography.Text>请在店小七工作页处理验证或手动滚动，再继续读取。等待最多 5 分钟，期间其他任务不会切走页面。</Typography.Text>
+          <Typography.Text>请在店小七上货工作页处理验证或手动滚动，再继续读取。等待最多 5 分钟，期间其他任务不会切走页面。</Typography.Text>
           <Button loading={collect.isPending} onClick={() => collect.mutate({ taskId: result.taskId })}>继续读取原页面</Button>
           <Button disabled={collect.isPending} loading={finish.isPending} onClick={() => finish.mutate(result.taskId)}>结束本次采集</Button>
         </>}

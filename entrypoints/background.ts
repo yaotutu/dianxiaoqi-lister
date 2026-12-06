@@ -1,5 +1,5 @@
 /**
- * 店小七 Chrome 扩展的后台 Service Worker 入口。
+ * 店小七上货 Chrome 扩展的后台 Service Worker 入口。
  *
  * 当前只承载「复制商品」一个业务域，所以这里只安装与该域相关的：
  *  - 商品复制、店铺凭证和采集相关 runtime IPC

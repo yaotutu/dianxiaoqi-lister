@@ -139,7 +139,7 @@ async function upload(
   if (!listing) throw new Error('采集商品不存在或已删除');
 
   const forceRefresh = Boolean(options?.forceRefreshCache);
-  onProgress?.(forceRefresh ? '正在强制请求 Wishop 重新匹配微信类目（跳过缓存）' : '正在请求 Wishop 匹配微信类目');
+  onProgress?.(forceRefresh ? '正在强制请求店小七服务端重新匹配微信类目（跳过缓存）' : '正在请求店小七服务端匹配微信类目');
   const resolution: WishopCategoryResolution = dependencies.resolveCategoryDetail
     ? await dependencies.resolveCategoryDetail(listing, { forceRefresh })
     : await (async () => {

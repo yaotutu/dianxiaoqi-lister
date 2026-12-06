@@ -89,6 +89,9 @@ export interface AccountSyncStateRecord {
   updatedAt: number;
 }
 
+/** 独立版店小七上货扩展（dianxiaoqi-lister）使用的 IndexedDB 数据库名。 */
+export const EXTENSION_DB_NAME = 'dianxiaoqi-lister';
+
 export class ExtensionDb extends Dexie {
   accounts!: Table<AccountRecord, string>;
   orders!: Table<OrderRecord, [string, string]>;
@@ -102,91 +105,19 @@ export class ExtensionDb extends Dexie {
   wxCategoryProductRules!: Table<WxCategoryProductRuleCacheItem, string>;
 
   constructor() {
-    super('dianxiaoqi-extension');
+    super(EXTENSION_DB_NAME);
+    // 作为独立新项目起点，直接使用干净的 version(1) 声明现存全部索引表，不再背负旧库迁移历史。
     this.version(1).stores({
       accounts: 'id, appId, updatedAt',
       orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
       accountWorkspaces: 'accountId, updatedAt',
       accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
       accountSyncStates: 'accountId, appId, revision, updatedAt',
-    });
-    this.version(2).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      collectedProductListings: 'id, [platform+itemId], updatedAt, collectedAt',
-    });
-    this.version(3).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      collectedProductListings: 'id, updatedAt, collectedAt',
-    }).upgrade(async tx => {
-      await tx.table('collectedProductListings').clear();
-    });
-    this.version(4).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      collectedProductListings: 'id, updatedAt, collectedAt',
-      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
-    });
-    this.version(5).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      // Dexie 只能通过旧表名显式声明 null 来删除历史表；新代码只读写 productCopyRecords。
-      collectedProductListings: null,
-      productCopyRecords: 'id, updatedAt, collectedAt',
-      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
-    });
-    this.version(6).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
       productCopyRecords: 'id, updatedAt, collectedAt',
       productCopyCreatedProducts: 'id, accountId, copyId, productId, updatedAt',
-      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
-    });
-    this.version(7).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      productCopyRecords: 'id, updatedAt, collectedAt',
-      productCopyCreatedProducts: 'id, accountId, copyId, productId, updatedAt',
-      productCopyDefaultSettings: 'accountId, updatedAt',
-      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
-    });
-    // linkSource 字段成为 LinkedPlatformOrder 必填字段，旧关联数据缺少该字段，直接清空重建。
-    this.version(8).stores({
-      accounts: 'id, appId, updatedAt',
-      orders: '[accountId+orderId], accountId, [accountId+status+updateTime], [accountId+createTime], [accountId+lastFetchedAt]',
-      accountWorkspaces: 'accountId, updatedAt',
-      accountLogs: 'id, accountId, kind, [accountId+kind+timestamp], timestamp',
-      accountSyncStates: 'accountId, appId, revision, updatedAt',
-      productCopyRecords: 'id, updatedAt, collectedAt',
-      productCopyCreatedProducts: 'id, accountId, copyId, productId, updatedAt',
-      productCopyDefaultSettings: 'accountId, updatedAt',
-      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
-    }).upgrade(async tx => {
-      await tx.table('accountWorkspaces').toCollection().modify(workspace => {
-        workspace.orderAssociations = [];
-      });
-    });
-    this.version(9).stores({
       productPublishingAttempts: 'id, accountId, copyId, productId, updatedAt',
+      productCopyDefaultSettings: 'accountId, updatedAt',
+      wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
     });
   }
 }

@@ -135,10 +135,6 @@ export default function WishopServerSettingsCard() {
       extra={hasAccount ? <Tag color="green">已配置账号</Tag> : <Tag>未配置账号</Tag>}
     >
       <Space orientation="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">
-          用于集中处理微信类目匹配、商品必填属性补齐等服务端能力。默认连接公网店小七服务端（{WISHOP_SERVER_ORIGIN}）；如需切换其他环境（如本机开发服务 http://127.0.0.1:3430），请填写对应的用户 ID 和访问令牌。
-        </Typography.Text>
-
         {hasAccount && profileQuery.isPending && <Typography.Text type="secondary">正在读取账号资料</Typography.Text>}
         {hasAccount && profileQuery.error && <Alert type="warning" title={profileQuery.error.message}
           action={<Button size="small" onClick={() => void profileQuery.refetch()}>重新读取</Button>} />}

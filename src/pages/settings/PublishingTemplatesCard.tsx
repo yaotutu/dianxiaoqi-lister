@@ -4,11 +4,13 @@ import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconf
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER } from '../../shared/product-copy-pricing';
-import type { PublishingTemplateItem } from '../../shared/settings';
+import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, type PublishingTemplateItem } from '../../shared/settings';
 
 interface TemplateFormValues {
   name: string;
   priceMultiplier: number;
+  autoApplyCategory: boolean;
+  maxCategoryDepositYuan: number;
   isDefault: boolean;
 }
 
@@ -61,6 +63,8 @@ export default function PublishingTemplatesCard() {
     form.setFieldsValue({
       name: '',
       priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
+      autoApplyCategory: true,
+      maxCategoryDepositYuan: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN / 100,
       isDefault: templates.length === 0,
     });
     setModalOpen(true);
@@ -71,6 +75,8 @@ export default function PublishingTemplatesCard() {
     form.setFieldsValue({
       name: item.name,
       priceMultiplier: item.priceMultiplier,
+      autoApplyCategory: item.autoApplyCategory !== false,
+      maxCategoryDepositYuan: (item.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN) / 100,
       isDefault: item.isDefault,
     });
     setModalOpen(true);
@@ -81,6 +87,8 @@ export default function PublishingTemplatesCard() {
       id: crypto.randomUUID(),
       name: `${item.name} 副本`.slice(0, 40),
       priceMultiplier: item.priceMultiplier,
+      autoApplyCategory: item.autoApplyCategory,
+      maxCategoryDepositFen: item.maxCategoryDepositFen,
       isDefault: false,
       updatedAt: Date.now(),
     };
@@ -115,6 +123,8 @@ export default function PublishingTemplatesCard() {
       id: editing?.id ?? crypto.randomUUID(),
       name: trimmedName,
       priceMultiplier: values.priceMultiplier,
+      autoApplyCategory: values.autoApplyCategory,
+      maxCategoryDepositFen: Math.round(values.maxCategoryDepositYuan * 100),
       isDefault: isOnlyOneDefaultEditing ? true : Boolean(values.isDefault),
       updatedAt: Date.now(),
     };
@@ -235,6 +245,14 @@ export default function PublishingTemplatesCard() {
             rules={[{ required: true, type: 'number', min: 0.01, message: '请输入大于 0 的价格系数' }]}
           >
             <InputNumber min={0.01} step={0.1} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
+            extra="超过上限的商品会跳过，插件不会缴纳保证金。"
+            rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的保证金上限' }]}>
+            <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="autoApplyCategory" valuePropName="checked">
+            <Checkbox>自动申请类目</Checkbox>
           </Form.Item>
           <Form.Item name="isDefault" valuePropName="checked">
             <Checkbox disabled={Boolean(editing?.isDefault)}>

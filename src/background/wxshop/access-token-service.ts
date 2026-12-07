@@ -8,7 +8,7 @@ const BASE_URL = 'https://api.weixin.qq.com';
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60_000;
 
 const memoryCache = new Map<string, StoredWxAccessToken>();
-const refreshPromises = new Map<string, Promise<string>>();
+const refreshPromises = new Map<string, Promise<StoredWxAccessToken>>();
 let cacheGeneration = 0;
 
 function assertValidConfig(config: Config): void {
@@ -50,7 +50,7 @@ async function persistToken(token: StoredWxAccessToken, generation: number): Pro
   });
 }
 
-async function requestNewToken(accountId: string, config: Config, generation: number): Promise<string> {
+async function requestNewToken(accountId: string, config: Config, generation: number): Promise<StoredWxAccessToken> {
   assertValidConfig(config);
   const now = Date.now();
   let response;
@@ -89,36 +89,44 @@ async function requestNewToken(accountId: string, config: Config, generation: nu
     memoryCache.set(accountId, token);
     await persistToken(token, generation);
   }
-  return token.accessToken;
+  return token;
 }
 
-export async function getAccessToken(accountId: string, forceRefresh = false): Promise<string> {
+/** 返回与实际令牌配对的店铺 AppID，避免请求完成后再读取可能已变更的配置。 */
+export async function getAccessTokenIdentity(accountId: string, forceRefresh = false): Promise<StoredWxAccessToken> {
   const config = await getConfig(accountId);
   assertValidConfig(config);
 
   if (!forceRefresh) {
     const memoryToken = memoryCache.get(accountId);
-    if (isTokenFresh(memoryToken, config.appId)) return memoryToken.accessToken;
+    if (isTokenFresh(memoryToken, config.appId)) return memoryToken;
 
     const storedToken = await readStoredToken(accountId, config.appId);
-    if (storedToken) return storedToken.accessToken;
+    if (storedToken) return storedToken;
   }
 
-  const existingRefresh = refreshPromises.get(accountId);
+  const key = JSON.stringify([accountId, config.appId]);
+  const existingRefresh = refreshPromises.get(key);
   if (existingRefresh) return existingRefresh;
 
   const generation = cacheGeneration;
   const refresh = requestNewToken(accountId, config, generation).finally(() => {
-    refreshPromises.delete(accountId);
+    if (refreshPromises.get(key) === refresh) refreshPromises.delete(key);
   });
-  refreshPromises.set(accountId, refresh);
+  refreshPromises.set(key, refresh);
   return refresh;
+}
+
+export async function getAccessToken(accountId: string, forceRefresh = false): Promise<string> {
+  return (await getAccessTokenIdentity(accountId, forceRefresh)).accessToken;
 }
 
 export async function removeAccessToken(accountId: string): Promise<void> {
   cacheGeneration++;
   memoryCache.delete(accountId);
-  refreshPromises.delete(accountId);
+  for (const key of refreshPromises.keys()) {
+    if (JSON.parse(key)[0] === accountId) refreshPromises.delete(key);
+  }
   const store = await readStore();
   if (!store.wxAccessTokens?.[accountId]) return;
   const next = { ...store.wxAccessTokens };

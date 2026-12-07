@@ -184,6 +184,7 @@ test('records publishing attempts before completion and keeps failures alongside
   assert.deepEqual(new Set(records.map(row => row.status)), new Set(['failed', 'created']));
   assert.ok(records.find(row => row.status === 'failed')?.events.some(event => event.message === '正在匹配微信类目'));
   assert.equal(records.find(row => row.status === 'created')?.productId, '12345');
+  assert.equal(records.find(row => row.status === 'created')?.sourceUrl, record.sourceUrl);
   assert.deepEqual(records.find(row => row.status === 'created')?.template, { priceMultiplier: 1.5, expressTemplateId: '88' });
 });
 
@@ -204,6 +205,7 @@ test('continues a legacy draft timeline through publication and deletion', async
   const [deleted] = await listPublishingRecords('shop-1', source.id);
   assert.equal(deleted.status, 'deleted');
   assert.equal(deleted.draft, undefined);
+  assert.equal(deleted.sourceUrl, source.sourceUrl);
   assert.equal(deleted.events.length, 3);
 });
 

@@ -598,6 +598,7 @@ export interface ProductPublishingAttempt {
   accountId: string;
   copyId: string;
   title: string;
+  sourceUrl?: string;
   status: ProductPublishingStatus;
   template?: ProductPublishingTemplate;
   categoryConversion?: WxCategoryConversionRecord;
@@ -754,6 +755,7 @@ export interface ProductCopyDefaultSettings {
   afterSaleAddressId?: string;
   brandId?: string;
   autoSourceBinding: boolean;
+  categoryPolicy?: { autoApplyCategory: boolean; maxCategoryDepositFen: number };
   pricing: ProductCopyPricingSettings;
   content: ProductCopyContentSettings;
   sku: ProductCopySkuSettings;

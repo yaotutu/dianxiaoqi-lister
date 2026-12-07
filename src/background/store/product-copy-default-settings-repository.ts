@@ -1,4 +1,4 @@
-import type { PublishingTemplateItem } from '../../shared/settings.ts';
+import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, type PublishingTemplateItem } from '../../shared/settings.ts';
 import type {
   ProductCopyContentSettings,
   ProductCopyDefaultSettings,
@@ -184,13 +184,20 @@ export async function requireProductPublishingTemplate(
       ...settings,
       expressTemplateId: settings.expressTemplateId,
       pricing: { ...settings.pricing, multiplier: matched.priceMultiplier },
+      categoryPolicy: {
+        autoApplyCategory: matched.autoApplyCategory !== false,
+        maxCategoryDepositFen: matched.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN,
+      },
     };
   }
 
   if (selection.priceMultiplier !== settings.pricing.multiplier) {
     throw new Error('店铺上架模板已变更，请重新选择');
   }
-  return { ...settings, expressTemplateId: settings.expressTemplateId };
+  return {
+    ...settings, expressTemplateId: settings.expressTemplateId,
+    categoryPolicy: { autoApplyCategory: true, maxCategoryDepositFen: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN },
+  };
 }
 
 export async function bindProductPublishingFreightTemplate(

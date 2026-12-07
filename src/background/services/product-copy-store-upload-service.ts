@@ -19,6 +19,7 @@ import {
 } from './wishop-category-client.ts';
 import { getOrFetchWxCategoryProductRule } from './wx-category-product-rule-cache-service.ts';
 import { MissingWxProductAttributesError } from './product-copy-wx-attribute-ai-service.ts';
+import { ensureListingCategory } from './listing-category-admission.ts';
 import { createWxDraftBoxProductFromCopyRecord } from './product-copy-wx-draft-service.ts';
 
 export interface StoreDraftUploadDependencies {
@@ -28,6 +29,7 @@ export interface StoreDraftUploadDependencies {
   getCopyRecord: (copyId: string) => Promise<ProductCopyRecord | null>;
   resolveCategory: (product: ProductCopyRecord, options?: { forceRefresh?: boolean }) => Promise<string[][]>;
   resolveCategoryDetail?: (product: ProductCopyRecord, options?: { forceRefresh?: boolean }) => Promise<WishopCategoryResolution>;
+  ensureCategory?: typeof ensureListingCategory;
   createDraft: (
     input: CreateWxDraftBoxProductInput,
     onProgress?: (message: string) => void,
@@ -38,6 +40,7 @@ export interface StoreDraftUploadDependencies {
 
 const defaultDependencies: StoreDraftUploadDependencies = {
   getAccounts,
+  ensureCategory: ensureListingCategory,
   getCreatedProduct: getProductCopyCreatedProduct,
   getDefaults: getProductCopyDefaultSettings,
   getCopyRecord: getProductCopyRecord,
@@ -166,6 +169,7 @@ async function upload(
     const label = labelByLeafId.get(leafId);
     onProgress?.(label ? `开始校验微信类目 ${label} (${leafId})` : `开始校验微信类目 ${leafId}`);
     try {
+      await dependencies.ensureCategory?.(accountId, catIds, defaults.categoryPolicy, onProgress);
       const { productId } = await dependencies.createDraft({
         accountId, copyId, catIds, expressTemplateId, afterSaleAddressId, brandId,
         pricing, content, sku, defaultStockNum: sku.defaultStockNum, autoSourceBinding,

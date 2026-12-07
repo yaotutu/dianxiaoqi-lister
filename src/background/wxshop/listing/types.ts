@@ -33,6 +33,7 @@ export type WxShopAddProductSku = WxProductDraftPreparedSku;
 export type WxShopAddProductRequest = WxProductDraftPreparedRequest;
 
 export interface WxShopAddProductResult {
+  shopAppId?: string;
   productId: string;
   createTime?: string;
 }
@@ -55,6 +56,7 @@ export interface WxShopCategoryPrecheckResult {
   catId: string;
   allPass: boolean;
   failReasons: string[];
+  failCodes?: number[];
 }
 
 export interface WxShopCategoryProductAttrRule {
@@ -124,6 +126,9 @@ export interface WxShopListingClient {
   getProductDetailFull(productId: string): Promise<DraftProductFull>;
   getProductQrcode(productId: string): Promise<ProductQrcodeResult>;
   getAllCategoryPaths(): Promise<WxProductCategoryPath[]>;
+  getCategoryDeposit(catId: string): Promise<number | undefined>;
+  applyListingCategory(catIds: string[]): Promise<{ auditId?: number; pending: boolean }>;
+  getListingCategoryAudit(auditId: number): Promise<{ status: number; reason?: string }>;
   precheckProductCategory(catId: string): Promise<WxShopCategoryPrecheckResult>;
   getCategoryProductRule(catId: string): Promise<WxShopCategoryProductRule>;
   getFreightTemplates(): Promise<WxShopFreightTemplateSummary[]>;
@@ -134,5 +139,5 @@ export interface WxShopListingClient {
   addProduct(input: WxShopAddProductRequest): Promise<WxShopAddProductResult>;
   submitProductAudit(productId: string): Promise<ListingResult>;
   getAuditQuota(): Promise<QuotaResult>;
-  deleteProduct(productId: string): Promise<ListingResult>;
+  deleteProduct(productId: string): Promise<ListingResult & { shopAppId?: string }>;
 }

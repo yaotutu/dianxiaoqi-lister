@@ -1,3 +1,4 @@
+import type { ListingSourceSyncRecord } from '../../shared/listing-source';
 import type { ProductCatalogSubmission } from '../../shared/product-catalog';
 import type { ProductAuditRun } from '../../shared/product-audit';
 import Dexie, { type Table } from 'dexie';
@@ -106,6 +107,7 @@ export class ExtensionDb extends Dexie {
   productCopyDefaultSettings!: Table<ProductCopyDefaultSettings, string>;
   wxCategoryProductRules!: Table<WxCategoryProductRuleCacheItem, string>;
 
+  listingSourceSync!: Table<ListingSourceSyncRecord, [string, string]>;
   productCatalogOutbox!: Table<ProductCatalogSubmission, string>;
   productAuditRuns!: Table<ProductAuditRun, string>;
 
@@ -129,6 +131,9 @@ export class ExtensionDb extends Dexie {
     });
     this.version(3).stores({
       productCatalogOutbox: 'taskId, nextAt',
+    });
+    this.version(4).stores({
+      listingSourceSync: '[shopAppId+productId], nextAt',
     });
   }
 }

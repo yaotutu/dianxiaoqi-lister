@@ -20,7 +20,7 @@ function notify(): void {
 
 /** 所有草稿入口共用此流程。先记录开始，再依次持久化步骤和结果。 */
 export async function runDraftPublishingAttempt<T extends DraftResult>(
-  input: Identity & { title?: string },
+  input: Identity & { title?: string; sourceUrl?: string },
   perform: (
     progress: (message: string) => void,
     captureTemplate: (template: ProductPublishingTemplate) => void,
@@ -30,11 +30,14 @@ export async function runDraftPublishingAttempt<T extends DraftResult>(
 ): Promise<T> {
   const { accountId, copyId } = input;
   if (!accountId?.trim() || !copyId?.trim()) return perform(() => {}, () => {}, () => {});
-  const title = input.title || (await getProductCopyRecord(copyId))?.title || copyId;
+  // 云端直传显式传入本次快照的链接，其余入口读取本地采集记录。
+  const source = input.sourceUrl === undefined ? await getProductCopyRecord(copyId) : undefined;
+  const title = input.title || source?.title || copyId;
+  const sourceUrl = input.sourceUrl ?? source?.sourceUrl;
   const id = crypto.randomUUID();
   const createdAt = Date.now();
   const attempt: ProductPublishingAttempt = {
-    id, accountId, copyId, title, status: 'running',
+    id, accountId, copyId, title, sourceUrl, status: 'running',
     createdAt, updatedAt: createdAt, events: [{ timestamp: createdAt, message: '开始上传草稿箱' }],
   };
   const table = extensionDb.productPublishingAttempts;
@@ -90,7 +93,7 @@ export async function runDraftPublishingAttempt<T extends DraftResult>(
 function legacyAttempt(draft: ProductCopyCreatedProductRecord): ProductPublishingAttempt {
   return {
     id: `legacy:${draft.id}:${draft.productId}`, accountId: draft.accountId, copyId: draft.copyId,
-    title: draft.title, productId: draft.productId, status: 'created',
+    title: draft.title, sourceUrl: draft.sourceUrl, productId: draft.productId, status: 'created',
     createdAt: draft.createdAt, updatedAt: draft.updatedAt,
     events: [{ timestamp: draft.createdAt, message: '已创建草稿' }],
   };
@@ -109,6 +112,7 @@ export async function listPublishingRecords(accountId: string, copyId?: string):
   const recorded = new Set(attempts.filter(row => row.status === 'created' || row.status === 'deleted').map(key));
   const records: ProductPublishingRecord[] = attempts.map(row => ({
     ...row,
+    sourceUrl: row.sourceUrl || draftsByKey.get(key(row))?.sourceUrl,
     status: row.status === 'running' && !activeAttempts.has(row.id) ? 'interrupted' : row.status,
     draft: row.status === 'created' ? draftsByKey.get(key(row)) : undefined,
   }));
@@ -132,7 +136,7 @@ export async function recordPublishingChange(
     const changed = options.deleted && matches.length ? matches : [latest];
     const timestamp = Date.now();
     await table.bulkPut(changed.map(record => ({
-      ...record, status: options.deleted ? 'deleted' : record.status, updatedAt: timestamp,
+      ...record, sourceUrl: record.sourceUrl || draft.sourceUrl, status: options.deleted ? 'deleted' : record.status, updatedAt: timestamp,
       events: [...record.events, { timestamp, message, publication: options.publication }],
     })));
   });

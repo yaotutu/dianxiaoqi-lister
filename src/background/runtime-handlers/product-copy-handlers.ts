@@ -1,3 +1,4 @@
+import { ensureListingCategory } from '../services/listing-category-admission.ts';
 import { checkCloudProductAccess, getCloudProduct, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
@@ -208,6 +209,7 @@ export function createProductCopyRuntimeHandlers(
         if (String(input.request.express_info?.template_id ?? '') !== settings.expressTemplateId) {
           throw new Error('草稿预览中的运费模板已变更，请重新生成草稿预览');
         }
+        await ensureListingCategory(input.accountId, input.request.cats_v2.map(cat => cat.cat_id), settings.categoryPolicy, onProgress);
         return createPreparedWxDraftBoxProduct(input, { onProgress, onTemplateResolved });
       });
     },
@@ -224,7 +226,7 @@ export function createProductCopyRuntimeHandlers(
         const payload: ProductCopyStoreUploadProgress = { requestId, accountId, timestamp: Date.now(), message };
         void chrome.runtime.sendMessage({ type: 'event', event: 'productCopy:storeUploadProgress', payload }).catch(() => {});
       } : undefined;
-      return runDraftPublishingAttempt({ copyId, accountId, title: cloudProduct?.title },
+      return runDraftPublishingAttempt({ copyId, accountId, title: cloudProduct?.title, sourceUrl: cloudProduct?.sourceUrl },
         async (progress, captureTemplate, captureCategoryConversion) => {
           const selectedTemplate = template as ProductPublishingTemplate;
           const settings = await requireAvailablePublishingTemplate(accountId, selectedTemplate);
@@ -246,8 +248,14 @@ export function createProductCopyRuntimeHandlers(
     },
     async 'productCopy:createWxDraftBoxProduct'(args) {
       const input = args[0] as CreateWxDraftBoxProductInput;
-      return runDraftPublishingAttempt(input, async (onProgress, onTemplateResolved) =>
-        createWxDraftBoxProductFromCopyRecord(await withConfirmedTemplate(input), { onProgress, onTemplateResolved, resolveAttributes: resolveWishopAttributes }));
+      return runDraftPublishingAttempt(input, async (onProgress, onTemplateResolved) => {
+        const settings = await requireAvailablePublishingTemplate(input.accountId, input.templateSelection);
+        await ensureListingCategory(input.accountId, input.catIds, settings.categoryPolicy, onProgress);
+        return createWxDraftBoxProductFromCopyRecord({
+          ...input, expressTemplateId: settings.expressTemplateId,
+          pricing: { ...(input.pricing ?? settings.pricing), multiplier: settings.pricing.multiplier },
+        }, { onProgress, onTemplateResolved, resolveAttributes: resolveWishopAttributes });
+      });
     },
     async 'productCopy:deleteCreatedWxDraftBoxProduct'(args) {
       const input = args[0] as DeleteCreatedWxDraftBoxProductInput;

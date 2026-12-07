@@ -33,6 +33,7 @@ import {
   type WxDraftImageUploadSource,
   uploadWxDraftSourceImages,
 } from './product-copy-image-transfer-service.ts';
+import { getListingSourceDestination, markListingSourceDeleted, recordListingSource } from './listing-source-sync.ts';
 import { getCachedWxCategoryProductRule } from './wx-category-product-rule-cache-service.ts';
 
 type ActivityRecorder = (input: Record<string, unknown>) => Promise<unknown>;
@@ -539,8 +540,17 @@ export async function createPreparedWxDraftBoxProduct(
         expressTemplateId: String(input.request.express_info?.template_id ?? '') || undefined,
       });
     }
+    const loadCopyRecord = dependencies.getCopyRecord || defaultGetCopyRecord;
+    const source = !dependencies.getClient || dependencies.getCopyRecord ? await loadCopyRecord(input.copyId) : undefined;
+    if (!source?.sourceUrl && !dependencies.getClient) throw new Error('缺少原商品链接，请重新采集后再上货');
+    const destination = source ? await getListingSourceDestination().catch(() => undefined) : undefined;
     dependencies.onProgress?.('正在调用微信接口创建草稿');
     const created = await client.addProduct(input.request);
+    if (created.shopAppId && source?.sourceUrl) {
+      await recordListingSource(created.shopAppId, created.productId, source, destination).catch(() => {
+        logger.warn('微信草稿已创建，来源关联写入本地失败', { productId: created.productId });
+      });
+    }
     dependencies.onProgress?.(`微信已返回草稿 ID ${created.productId}，正在回读并核对 SKU`);
     const skuReconciliation = await reconcileCreatedDraftSkuPrices(
       client,
@@ -577,7 +587,7 @@ export async function createPreparedWxDraftBoxProduct(
       },
     });
     try {
-      await recordCreatedProduct(result);
+      await recordCreatedProduct(result, source);
     } catch (error) {
       logger.warn('复制完成记录写入失败，微信小店草稿已创建', {
         copyId: input.copyId,
@@ -586,10 +596,9 @@ export async function createPreparedWxDraftBoxProduct(
       });
     }
     if (input.autoSourceBinding === true) {
-      const loadCopyRecord = dependencies.getCopyRecord || defaultGetCopyRecord;
-      const source = await loadCopyRecord(input.copyId);
+      const bindingSource = source ?? await loadCopyRecord(input.copyId);
       try {
-        await recordProductSource(result, source);
+        await recordProductSource(result, bindingSource);
       } catch (error) {
         logger.warn('复制商品货源自动关联失败，微信小店草稿已创建', {
           copyId: input.copyId,
@@ -614,7 +623,11 @@ export async function createWxDraftBoxProductFromCopyRecord(
   input: CreateWxDraftBoxProductInput,
   dependencies: WxDraftBoxProductDependencies = {},
 ): Promise<WxProductDraftCreationResult> {
-  const prepared = await prepareWxDraftBoxProductFromCopyRecord(input, dependencies);
+  // 同一次草稿生成和来源关联复用同一份快照，避免期间的重新采集改变关联。
+  const loadCopyRecord = dependencies.getCopyRecord || defaultGetCopyRecord;
+  const source = await loadCopyRecord(input.copyId);
+  const draftDependencies = { ...dependencies, getCopyRecord: async () => source };
+  const prepared = await prepareWxDraftBoxProductFromCopyRecord(input, draftDependencies);
   return createPreparedWxDraftBoxProduct({
     accountId: prepared.accountId,
     copyId: prepared.copyId,
@@ -622,7 +635,7 @@ export async function createWxDraftBoxProductFromCopyRecord(
     uploadedImageCount: prepared.uploadedImageCount,
     autoSourceBinding: input.autoSourceBinding,
     reuseSnapshot: prepared.reuseSnapshot,
-  }, dependencies);
+  }, draftDependencies);
 }
 
 export async function deleteCreatedWxDraftBoxProduct(
@@ -672,6 +685,9 @@ export async function deleteCreatedWxDraftBoxProduct(
     const result = await (await getClient(input.accountId)).deleteProduct(productId);
 
     if (result.errcode === 0) {
+      if (result.shopAppId) await markListingSourceDeleted(result.shopAppId, productId).catch(() => {
+        logger.warn('微信草稿已删除，来源关联状态写入本地失败', { productId });
+      });
       await recordCompleted({
         ...activityBase,
         title: '微信小店测试草稿删除完成',

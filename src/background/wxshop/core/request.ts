@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { ActivityLogDomain } from '../../../shared/activity-log.ts';
 import { createExternalApiError, normalizeExternalRequestError } from '../../errors/external-error.ts';
 import { createDiagnosticLogger } from '../../logging/diagnostic-logger.ts';
-import { getAccessToken, isAccessTokenInvalidError, removeAccessToken } from '../access-token-service.ts';
+import { getAccessTokenIdentity, isAccessTokenInvalidError, removeAccessToken } from '../access-token-service.ts';
 import { appendAccessTokenToWxPath } from './request-url.ts';
 
 interface WxShopRequestClientOptions {
@@ -37,10 +37,10 @@ export function createWxShopRequestClient(options: WxShopRequestClientOptions) {
     }, Number(data.errcode), data.errmsg || `${stage}失败`);
   }
 
-  async function send<T>(method: WxShopHttpMethod, path: string, body: unknown, stage: string): Promise<T> {
+  async function sendWithIdentity<T>(method: WxShopHttpMethod, path: string, body: unknown, stage: string) {
     const send = async (forceRefresh = false) => {
-      const token = await getAccessToken(accountId, forceRefresh);
-      const url = appendAccessTokenToWxPath(path, token);
+      const { accessToken, appId } = await getAccessTokenIdentity(accountId, forceRefresh);
+      const url = appendAccessTokenToWxPath(path, accessToken);
       let response;
       try {
         response = method === 'GET' ? await axios.get(url) : await axios.post(url, body);
@@ -52,26 +52,31 @@ export function createWxShopRequestClient(options: WxShopRequestClientOptions) {
           stage,
         });
       }
-      return response.data as T & { errcode?: number };
+      return { data: response.data as T & { errcode?: number }, shopAppId: appId };
     };
 
-    const data = await send(false);
-    if (!isAccessTokenInvalidError(data.errcode)) return data;
+    const response = await send(false);
+    if (!isAccessTokenInvalidError(response.data.errcode)) return response;
 
     await removeAccessToken(accountId);
     return send(true);
   }
 
   async function request<T>(path: string, body: unknown, stage: string): Promise<T> {
-    return send<T>('POST', path, body, stage);
+    return (await requestWithIdentity<T>(path, body, stage)).data;
   }
 
   async function get<T>(path: string, stage: string): Promise<T> {
-    return send<T>('GET', path, undefined, stage);
+    return (await sendWithIdentity<T>('GET', path, undefined, stage)).data;
+  }
+
+  function requestWithIdentity<T>(path: string, body: unknown, stage: string) {
+    return sendWithIdentity<T>('POST', path, body, stage);
   }
 
   return {
     logger,
+    requestWithIdentity,
     get,
     request,
     throwWxApiError,

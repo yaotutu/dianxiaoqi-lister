@@ -112,6 +112,9 @@ function fakeListingClient(
     async getAllCategoryPaths() {
       return [];
     },
+    async getCategoryDeposit() { return assert.fail('此测试不应查询类目保证金'); },
+    async applyListingCategory() { return assert.fail('此测试不应申请类目'); },
+    async getListingCategoryAudit() { return assert.fail('此测试不应查询类目审核'); },
     async precheckProductCategory(catId: string) {
       return { catId, allPass: true, failReasons: [] };
     },

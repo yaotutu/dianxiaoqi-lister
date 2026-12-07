@@ -3,6 +3,7 @@ import { deleteFailedDraft } from '../modules/draft-box-operations.ts';
 import { removeProductCopyCreatedProduct } from '../store/product-copy-created-product-repository.ts';
 import { setProductSources } from '../store/product-source-repository.ts';
 import type { WxShopListingClient } from '../wxshop/listing/types.ts';
+import { markListingSourceDeleted } from './listing-source-sync.ts';
 import { recordPublishingChange } from './product-copy-publishing-records.ts';
 
 /** 提审与草稿箱复用同一删除动作。调用方持有店铺写锁。 */
@@ -12,11 +13,13 @@ export async function deleteStoreFailedDraft(
   productId: string,
   signal?: AbortSignal,
 ) {
-  const result = await deleteFailedDraft(api, productId, signal);
+  const { shopAppId, ...result } = await deleteFailedDraft(api, productId, signal);
   if (result.outcome === 'deleted') {
-    try {
-      await cleanLocalDraft(accountId, productId);
-    } catch {
+    const updates = await Promise.allSettled([
+      cleanLocalDraft(accountId, productId),
+      shopAppId ? markListingSourceDeleted(shopAppId, productId) : undefined,
+    ]);
+    if (updates.some(update => update.status === 'rejected')) {
       result.message = '微信已删除草稿，本地上架记录同步失败';
     }
   }

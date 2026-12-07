@@ -78,6 +78,8 @@ export interface PublishingTemplateItem {
   id: string;
   name: string;
   priceMultiplier: number;
+  autoApplyCategory?: boolean;
+  maxCategoryDepositFen?: number;
   isDefault: boolean;
   updatedAt: number;
 }
@@ -167,9 +169,13 @@ export const DEFAULT_WISHOP_SERVER_SETTINGS: WishopServerSettings = {
   token: '',
 };
 
+export const DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN = 200_000;
+
 export const DEFAULT_PUBLISHING_TEMPLATE: PublishingTemplateItem = {
   id: 'default',
   name: '默认模板',
+  autoApplyCategory: true,
+  maxCategoryDepositFen: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN,
   priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
   isDefault: true,
   updatedAt: 0,
@@ -340,6 +346,10 @@ export function normalizePublishingTemplates(input?: unknown): PublishingTemplat
       id,
       name,
       priceMultiplier: Math.round(priceMultiplier * 1000) / 1000,
+      autoApplyCategory: item.autoApplyCategory !== false,
+      maxCategoryDepositFen: typeof item.maxCategoryDepositFen === 'number' &&
+        Number.isSafeInteger(item.maxCategoryDepositFen) && item.maxCategoryDepositFen >= 0
+        ? item.maxCategoryDepositFen : DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN,
       isDefault: Boolean(item.isDefault),
       updatedAt,
     });

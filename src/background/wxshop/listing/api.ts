@@ -401,7 +401,50 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
       catId: normalizedCatId,
       allPass: Boolean(data.all_pass),
       failReasons: normalizeFailReasons(data.fail_reasons),
+      failCodes: Array.isArray(data.fail_reasons) ? data.fail_reasons.map((reason: unknown) => {
+        if (typeof reason === 'string') return Number(/(?:错误码|errcode)\s*[:：]\s*(\d+)/iu.exec(reason)?.[1]);
+        if (!reason || typeof reason !== 'object') return NaN;
+        const value = reason as { errcode?: unknown; err_code?: unknown; code?: unknown };
+        return Number(value.errcode ?? value.err_code ?? value.code ??
+          /(?:错误码|errcode)\s*[:：]\s*(\d+)/iu.exec(normalizeFailReasons([reason])[0] ?? '')?.[1]);
+      }) : [],
     };
+  }
+
+  /** 按叶子类目查询目标店铺的保证金标准，金额单位为分。 */
+  async function getCategoryDeposit(catId: string): Promise<number | undefined> {
+    const path = '/shop/ec/category/getcategoryrule?rule_id=1';
+    const stage = '查询类目保证金';
+    const data = await wxshop.request<{ errcode?: number; errmsg?: string; deposit?: number }>(
+      path, { category_id: Number(catId) }, stage);
+    if (data.errcode) wxshop.throwWxApiError(path, stage, data);
+    return Number.isSafeInteger(data.deposit) && data.deposit! >= 0 ? data.deposit : undefined;
+  }
+
+  /** 新版类目树申请，无证照材料时让微信判定是否允许提交。 */
+  async function applyListingCategory(catIds: string[]): Promise<{ auditId?: number; pending: boolean }> {
+    const path = '/channels/ec/category/add';
+    const stage = '申请微信小店类目';
+    const data = await wxshop.request<{ errcode?: number; errmsg?: string; audit_id?: number | string }>(path, {
+      category_info: {
+        cats_v2: catIds.map(catId => ({ cat_id: Number(catId) })),
+        is_new_apply_cat: true,
+        license_group_list: [],
+      },
+    }, stage);
+    if (data.errcode === 10020064) return { pending: true };
+    if (data.errcode) wxshop.throwWxApiError(path, stage, data);
+    const auditId = Number(data.audit_id);
+    return { pending: true, auditId: Number.isSafeInteger(auditId) && auditId > 0 ? auditId : undefined };
+  }
+
+  async function getListingCategoryAudit(auditId: number): Promise<{ status: number; reason?: string }> {
+    const path = '/shop/ec/category/getbizcatflowdetail';
+    const stage = '查询类目申请结果';
+    const data = await wxshop.request<{ errcode?: number; errmsg?: string; info?: { status: number; audit_reason?: string } }>(
+      path, { audit_id: auditId }, stage);
+    if (data.errcode) wxshop.throwWxApiError(path, stage, data);
+    return { status: Number(data.info?.status), reason: data.info?.audit_reason };
   }
 
   async function getCategoryProductRule(catId: string): Promise<WxShopCategoryProductRule> {
@@ -600,7 +643,7 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
   async function addProduct(input: WxShopAddProductRequest): Promise<WxShopAddProductResult> {
     const path = '/channels/ec/product/add';
     const stage = '创建商品草稿';
-    const data = await wxshop.request<any>(path, input, stage);
+    const { data, shopAppId } = await wxshop.requestWithIdentity<any>(path, input, stage);
 
     if (data.errcode && data.errcode !== 0) {
       wxshop.throwWxApiError(path, stage, data);
@@ -613,6 +656,7 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
 
     return {
       productId: String(productId),
+      shopAppId,
       createTime: typeof data.data?.create_time === 'string' ? data.data.create_time : undefined,
     };
   }
@@ -640,8 +684,10 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     };
   }
 
-  async function deleteProduct(productId: string): Promise<ListingResult> {
-    return wxshop.request<ListingResult>('/channels/ec/product/delete', { product_id: productId }, '删除商品草稿');
+  async function deleteProduct(productId: string): Promise<ListingResult & { shopAppId?: string }> {
+    const { data, shopAppId } = await wxshop.requestWithIdentity<ListingResult>(
+      '/channels/ec/product/delete', { product_id: productId }, '删除商品草稿');
+    return { ...data, shopAppId };
   }
 
   return {
@@ -653,6 +699,9 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     getProductQrcode,
     getAllCategoryPaths,
     precheckProductCategory,
+    getCategoryDeposit,
+    applyListingCategory,
+    getListingCategoryAudit,
     getCategoryProductRule,
     getFreightTemplates,
     getFreightTemplateIds,

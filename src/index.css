@@ -26,6 +26,17 @@ body {
 .workspace-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .workspace-page-heading h2 { margin-block: 0 4px; }
 .workspace-page .ant-card-head h2 { margin: 0; font-size: inherit; }
+/* 云端商品表格内部滚动，标题用弹性列的整段宽度。 */
+.cloud-product-library { grid-template-columns: minmax(0, 1fr); }
+.cloud-product-library .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px 16px; }
+.cloud-product-library .cloud-product-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
 .copy-stage { width: 100%; }
 .copy-link-form { max-width: 740px; }
 .workspace-empty { padding-block: 24px; }

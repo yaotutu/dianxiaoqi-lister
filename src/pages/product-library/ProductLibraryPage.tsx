@@ -115,7 +115,7 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
   const selectedProducts = records.filter(item => selectedRowKeys.includes(item.id));
 
   return (
-    <div className="workspace-page">
+    <div className={cloud ? 'workspace-page cloud-product-library' : 'workspace-page'}>
       <Card
         title={cloud ? title : `${title}（${records.length}）`}
         extra={(
@@ -147,25 +147,36 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
           size="small"
           loading={currentQuery.isPending || (cloud && keyword.trim() !== cloudSearch)}
           dataSource={visibleRecords}
-          scroll={{ x: 920 }}
+          tableLayout="fixed"
+          scroll={{ x: cloud ? 1080 : 920 }}
           pagination={{ pageSize: 10 }}
           rowSelection={{
+            columnWidth: cloud ? 44 : undefined,
             selectedRowKeys,
             onChange: keys => setSelectedRowKeys(keys.map(String)),
           }}
           columns={[
-            { title: '商品', dataIndex: 'title', ellipsis: true },
-            { title: '采集时间', width: 165, render: (_, item) => new Date(item.collectedAt || item.updatedAt).toLocaleString() },
+            // 商品列保持弹性，右侧列使用稳定宽度，窄屏由表格内部滚动。
+            cloud ? {
+              title: '商品',
+              dataIndex: 'title',
+              render: (text: string) => <span className="cloud-product-title" title={text}>{text}</span>,
+            } : { title: '商品', dataIndex: 'title', ellipsis: true },
+            {
+              title: '采集时间',
+              width: cloud ? 190 : 165,
+              render: (_, item) => new Date(item.collectedAt || item.updatedAt).toLocaleString(),
+            },
             {
               title: '采集检查',
-              width: 140,
+              width: cloud ? 155 : 140,
               render: (_, item) => (item.missingFields.length ? (
                 <Button type="link" size="small" onClick={() => setPreviewId(item.id)}>缺 {item.missingFields.length} 项 · 查看</Button>
               ) : <Tag color="success">检查通过</Tag>),
             },
             {
               title: '上架状态',
-              width: 170,
+              width: cloud ? 150 : 170,
               render: (_, item) => {
                 const publishedStores = Array.from(createdStoresByCopyId.get(item.id) ?? []);
                 if (publishedStores.length === 0) return <Tag>未上架</Tag>;
@@ -178,9 +189,9 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
             },
             {
               title: '操作',
-              width: 220,
+              width: cloud ? 270 : 220,
               render: (_, item) => (
-                <Space size="small">
+                <Space size="small" wrap={cloud}>
                   <Button size="small" onClick={() => setPreviewId(item.id)}>预览</Button>
                   <Button size="small" type="primary" onClick={() => setUploadProducts([item])}>上传草稿箱</Button>
                   {cloud ? (

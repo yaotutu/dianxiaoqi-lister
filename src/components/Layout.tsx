@@ -78,7 +78,8 @@ const Layout: React.FC = () => {
           <AntLayout.Sider theme="light" width={168} breakpoint="md" collapsedWidth={64} className="workspace-sidebar"
             style={{ borderInlineEnd: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}>
             <Typography.Text className="workspace-brand" strong title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined}>
-              店小七上货
+              <img src="/icon/96.png" width={32} height={32} alt="" />
+              <span className="workspace-brand-name">店小七上货</span>
             </Typography.Text>
             <Menu
               aria-label="工作台导航"

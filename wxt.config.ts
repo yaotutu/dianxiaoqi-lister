@@ -80,6 +80,7 @@ export default defineConfig({
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
       default_title: '打开店小七上货',
+      default_icon: { 16: 'icon/16.png', 32: 'icon/32.png' },
     },
   },
 });

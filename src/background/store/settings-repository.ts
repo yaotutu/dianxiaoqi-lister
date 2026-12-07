@@ -1,3 +1,4 @@
+import type { WishopClientDependencies } from '../services/wishop-category-client.ts';
 import type { AppSettings, AppSettingsPatch } from '../../shared/settings.ts';
 import { normalizeAppSettings } from '../../shared/settings.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
@@ -9,7 +10,7 @@ export async function getAppSettings(): Promise<AppSettings> {
   return normalizeAppSettings((await ensureAccountWorkspace(APP_SETTINGS_WORKSPACE_ID)).appSettings);
 }
 
-export async function updateAppSettings(patch: AppSettingsPatch): Promise<AppSettings> {
+export async function updateAppSettings(patch: AppSettingsPatch, connectionDeps?: WishopClientDependencies): Promise<AppSettings> {
   // 整组验证后才写入，避免把新地址、新 ID 或 Token 与旧配置拼接。
   const server = patch.wishopServer;
   const wishopServer = server && {
@@ -23,7 +24,7 @@ export async function updateAppSettings(patch: AppSettingsPatch): Promise<AppSet
     }
     if (wishopServer.userId && wishopServer.token) {
       const { testWishopServerConnection } = await import('../services/wishop-category-client.ts');
-      await testWishopServerConnection(wishopServer);
+      await testWishopServerConnection(wishopServer, connectionDeps);
     }
   }
 

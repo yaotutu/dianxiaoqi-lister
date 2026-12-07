@@ -1,3 +1,4 @@
+import { requestWishop } from './wishop-transport.ts';
 import type { ListingSource, ListingSourceSyncRecord } from '../../shared/listing-source.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
@@ -67,7 +68,7 @@ async function flush() {
     if (!task.destination) await table.update(key, { destination: { baseUrl, userId } });
     const { shopAppId, productId, platform, sourceItemId, sourceUrl, state, createdAt } = task;
     const payload: ListingSource = { shopAppId, productId, platform, sourceItemId, sourceUrl, state, createdAt };
-    const response = await fetch(`${baseUrl}/v1/listing-sources`, {
+    const response = await requestWishop(`${baseUrl}/v1/listing-sources`, {
       method: 'PUT',
       redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

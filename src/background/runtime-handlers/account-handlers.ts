@@ -6,6 +6,7 @@
  *
  * 历史上这里还会停/启所有定时任务、清配额缓存；定时任务相关已经随调度域整体删除。
  */
+import { backupExistingShops, getShopBackupDestination, restoreBackedUpShops, wakeShopBackupSync } from '../services/shop-backup-sync';
 import type { Config } from '../../shared/types';
 import {
   addAccount,
@@ -34,13 +35,21 @@ export function createAccountRuntimeHandlers(deps: AccountHandlerDeps = {}): Run
     async 'accounts:list'() {
       return getAccounts();
     },
+    async 'accounts:backup'() {
+      return backupExistingShops();
+    },
+    async 'accounts:restore'() {
+      return restoreBackedUpShops();
+    },
     async 'accounts:add'(args) {
-      const account = await addAccount(args[0] as string, args[1] as Config);
+      const account = await addAccount(args[0] as string, args[1] as Config, await getShopBackupDestination());
+      wakeShopBackupSync();
       return account;
     },
     async 'accounts:remove'(args) {
       const accountId = args[0] as string;
       await removeAccount(accountId);
+      wakeShopBackupSync();
       removeWxShopClients(accountId);
       await removeAccessToken(accountId);
       deps.onAccountRemoved?.(accountId);
@@ -49,6 +58,7 @@ export function createAccountRuntimeHandlers(deps: AccountHandlerDeps = {}): Run
     async 'accounts:update'(args) {
       const [accountId, patch] = args as [string, Partial<{ name: string; config: Config }>];
       await updateAccount(accountId, patch);
+      wakeShopBackupSync();
       if (patch.config) {
         removeWxShopClients(accountId);
         await removeAccessToken(accountId);
@@ -67,6 +77,7 @@ export function createAccountRuntimeHandlers(deps: AccountHandlerDeps = {}): Run
     async 'config:set'(args) {
       const [accountId, config] = args as [string, Config];
       await setConfig(accountId, config);
+      wakeShopBackupSync();
       removeWxShopClients(accountId);
       await removeAccessToken(accountId);
       try {

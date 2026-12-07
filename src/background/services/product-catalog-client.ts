@@ -1,3 +1,4 @@
+import { requestWishop } from './wishop-transport.ts';
 import type { CatalogSnapshot, ProductCatalogPageResult } from '../../shared/product-catalog.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
@@ -16,7 +17,7 @@ export async function requestCatalog(
   path: string,
   body?: string,
 ) {
-  return fetch(`${connection.baseUrl}/v1/product-catalog${path}`, {
+  return requestWishop(`${connection.baseUrl}/v1/product-catalog${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${connection.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body,
@@ -37,7 +38,7 @@ async function readCatalog<T>(path: string): Promise<T> {
 export async function checkCloudProductAccess(): Promise<boolean> {
   const connection = await getCatalogConnection();
   if (!connection) return false;
-  const response = await fetch(`${connection.baseUrl}/v1/system/products/lister`, {
+  const response = await requestWishop(`${connection.baseUrl}/v1/system/products/lister`, {
     headers: { Authorization: `Bearer ${connection.token}` },
     redirect: 'error',
     signal: AbortSignal.timeout(15000),

@@ -11,6 +11,7 @@
  */
 import { installRuntimeHandlers } from '../src/background/handlers';
 import { installShopCollectionCleanup } from '../src/background/services/shop-collection-service';
+import { installShopBackupSync } from '../src/background/services/shop-backup-sync';
 import { installListingSourceSync } from '../src/background/services/listing-source-sync';
 import { installProductCatalogSync } from '../src/background/services/product-catalog-sync';
 import { installProductCopyBatch } from '../src/background/services/product-copy-batch-service';
@@ -28,6 +29,7 @@ export default defineBackground(() => {
   installProductCopyBatch();
   installProductCatalogSync();
   installListingSourceSync();
+  installShopBackupSync();
   installShopCollectionCleanup();
 
   // 启动时迁移一次 store schema（幂等）。保留这个 hook 是为了让旧用户升级时不至于读到缺失字段。

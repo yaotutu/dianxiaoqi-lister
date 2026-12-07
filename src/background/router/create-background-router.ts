@@ -13,6 +13,8 @@ import { createRuntimeRouter, type RuntimeFeatureMap, type RuntimeRouter } from 
 
 const FEATURE_CHANNELS = {
   'accounts:list': null,
+  'accounts:backup': null,
+  'accounts:restore': null,
   'accounts:add': null,
   'accounts:remove': null,
   'accounts:update': null,

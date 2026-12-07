@@ -74,6 +74,8 @@ export const extensionApi = {
     onChanged: (callback: (event: { accountId: string }) => void) => onRuntimeEvent('productAudit:changed', callback),
   },
   accounts: {
+    backup: (): Promise<number> => invoke('accounts:backup'),
+    restore: (): Promise<number> => invoke('accounts:restore'),
     list: (): Promise<Account[]> => invoke('accounts:list'),
     add: (name: string, config: Config): Promise<Account> => invoke('accounts:add', name, config),
     remove: (accountId: string): Promise<void> => invoke('accounts:remove', accountId),

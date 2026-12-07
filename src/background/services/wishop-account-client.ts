@@ -1,10 +1,11 @@
+import { requestWishop } from './wishop-transport.ts';
 import type { WishopListerProfile, WishopServerSettings } from '../../shared/settings.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
 
 /** 个人资料用已保存的令牌读取，校验当前身份与配置一致。 */
 export async function getWishopListerProfile(
   { baseUrl, userId, token }: WishopServerSettings,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = requestWishop,
 ): Promise<WishopListerProfile> {
   if (!userId || !token) throw new Error('请先配置用户 ID 和访问令牌');
   const response = await fetcher(`${normalizeWishopServerBaseUrl(baseUrl)}/v1/system/products/lister`, {

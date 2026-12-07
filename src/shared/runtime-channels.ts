@@ -48,6 +48,8 @@ import type {
 } from './types';
 
 export interface RuntimeChannels {
+  'accounts:backup': { args: []; result: number };
+  'accounts:restore': { args: []; result: number };
   'accounts:list': { args: []; result: Account[] };
   'accounts:add': { args: [name: string, config: Config]; result: Account };
   'accounts:remove': { args: [accountId: string]; result: void };

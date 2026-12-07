@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Button, Card, Empty, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { Account, Config } from '../../shared/types';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import StoreFreightTemplateDialog from './StoreFreightTemplateDialog';
@@ -25,6 +25,21 @@ interface BindFormValues {
 const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
   accounts, addAccount, removeAccount,
 }) => {
+  const queryClient = useQueryClient();
+  const backup = useMutation({
+    mutationFn: extensionApi.accounts.backup,
+    onSuccess: count => message.success(`已将 ${count} 家店铺加入后台备份队列`),
+    onError: error => message.error(error.message),
+  });
+  const restore = useMutation({
+    mutationFn: extensionApi.accounts.restore,
+    onSuccess: count => message.success(count ? `已恢复 ${count} 家店铺` : '当前没有可恢复的店铺'),
+    onError: error => message.error(error.message),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.accounts.list }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.accounts.active }),
+    ]),
+  });
   const [bindOpen, setBindOpen] = useState(false);
   const [freightStore, setFreightStore] = useState<Pick<Account, 'id' | 'name'>>();
   const templates = useQueries({
@@ -73,9 +88,17 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
           <Typography.Title level={2}>店铺管理</Typography.Title>
           <Typography.Text type="secondary">绑定微信小店并配置各店铺的微信运费模板，上传草稿时可直接按需选择店铺。</Typography.Text>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setBindOpen(true)}>
-          绑定新店铺
-        </Button>
+        <Space wrap>
+          <Button loading={backup.isPending} disabled={!accounts.length || restore.isPending} onClick={() => backup.mutate()}>
+            备份到云端
+          </Button>
+          <Button loading={restore.isPending} disabled={backup.isPending} onClick={() => restore.mutate()}>
+            从云端恢复
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setBindOpen(true)}>
+            绑定新店铺
+          </Button>
+        </Space>
       </header>
       <Card title={<h2>已绑定店铺（{accounts.length}）</h2>}>
         {accounts.length === 0 ? (
@@ -126,7 +149,7 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
                 render: (_: unknown, record: Account) => (
                   <Popconfirm
                     title="确定解绑该店铺？"
-                    description="解绑后，上传草稿时不能再选择该店铺。"
+                    description="解绑后不能再选择该店铺上货。已有云端备份也会在后台删除。"
                     okText="解绑"
                     cancelText="取消"
                     onConfirm={async () => {

@@ -1,3 +1,4 @@
+import { requestWishop } from './wishop-transport.ts';
 import {
   type AppSettings,
   type WishopServerConnectionTestInput,
@@ -43,7 +44,7 @@ function normalizeDependencies(
     return { fetcher: fetchOrDeps, getSettings: defaultGetSettings };
   }
   return {
-    fetcher: fetchOrDeps?.fetch ?? fetch,
+    fetcher: fetchOrDeps?.fetch ?? requestWishop,
     getSettings: fetchOrDeps?.getSettings ?? defaultGetSettings,
   };
 }

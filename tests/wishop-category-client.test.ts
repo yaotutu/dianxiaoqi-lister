@@ -188,18 +188,18 @@ test('resolveWishopCategoryDetail preserves full server conversion details', asy
   assert.equal(detail.conversion.candidates.length, 2);
 });
 
-test('settings persist only verified credentials and retain the previous pair on failure', async t => {
+test('settings persist only verified credentials and retain the previous pair on failure', async () => {
   const { getAppSettings, updateAppSettings } = await import('../src/background/store/settings-repository.ts');
   const baseUrl = 'https://wishop.internal';
   const saved = { baseUrl, userId: 'usr_abc123', token: 'verified-token' };
-  t.mock.method(globalThis, 'fetch', async () => Response.json({
+  const fetcher: typeof fetch = async () => Response.json({
     ok: true,
     user: { id: saved.userId, name: 'alice' },
     ready: { db: true, catalog: true, llm: true },
-  }));
+  });
 
-  await updateAppSettings({ wishopServer: saved });
-  await assert.rejects(updateAppSettings({ wishopServer: { ...saved, userId: 'another-user' } }), /不匹配/);
+  await updateAppSettings({ wishopServer: saved }, { fetch: fetcher });
+  await assert.rejects(updateAppSettings({ wishopServer: { ...saved, userId: 'another-user' } }, { fetch: fetcher }), /不匹配/);
   assert.deepEqual((await getAppSettings()).wishopServer, saved);
   await updateAppSettings({ wishopServer: { baseUrl, userId: '', token: '' } });
   assert.deepEqual((await getAppSettings()).wishopServer, { baseUrl, userId: '', token: '' });

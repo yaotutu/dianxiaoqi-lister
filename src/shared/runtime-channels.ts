@@ -73,7 +73,9 @@ export interface RuntimeChannels {
   'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: import('./types.ts').ProductCopyBatch };
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
-  'productCatalog:list': { args: [after?: string]; result: ProductCatalogPageResult };
+  'productCatalog:access': { args: []; result: boolean };
+  'productCatalog:get': { args: [id: string]; result: ProductCopyRecord };
+  'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };
   'productCatalog:import': { args: [id: string]; result: void };
   'productCopy:list': { args: []; result: ProductCopyRecord[] };
   'productCopy:remove': { args: [copyId: string]; result: void };
@@ -99,7 +101,7 @@ export interface RuntimeChannels {
   'productCopy:suggestWxCategoryFromFullList': { args: [input: CreateWxProductDraftSuggestionInput]; result: WxProductDraftSuggestionResult };
   'productCopy:prepareWxDraftBoxProduct': { args: [input: CreateWxDraftBoxProductPrepareInput]; result: WxDraftBoxProductPrepareResult };
   'productCopy:createPreparedWxDraftBoxProduct': { args: [input: CreatePreparedWxDraftBoxProductInput]; result: WxProductDraftCreationResult };
-  'productCopy:uploadToStore': { args: [copyId: string, accountId: string, requestId: string, template: ProductPublishingTemplate, options?: { force?: boolean; forceRefreshCache?: boolean }]; result: ProductCopyStoreUploadResult };
+  'productCopy:uploadToStore': { args: [copyId: string, accountId: string, requestId: string, template: ProductPublishingTemplate, options?: { force?: boolean; forceRefreshCache?: boolean; source?: 'cloud' }]; result: ProductCopyStoreUploadResult };
   'productCopy:createWxDraftBoxProduct': { args: [input: CreateWxDraftBoxProductInput]; result: WxProductDraftCreationResult };
   'productCopy:deleteCreatedWxDraftBoxProduct': { args: [input: DeleteCreatedWxDraftBoxProductInput]; result: DeleteCreatedWxDraftBoxProductResult };
 

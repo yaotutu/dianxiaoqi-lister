@@ -20,7 +20,7 @@ function notify(): void {
 
 /** 所有草稿入口共用此流程。先记录开始，再依次持久化步骤和结果。 */
 export async function runDraftPublishingAttempt<T extends DraftResult>(
-  input: Identity,
+  input: Identity & { title?: string },
   perform: (
     progress: (message: string) => void,
     captureTemplate: (template: ProductPublishingTemplate) => void,
@@ -30,11 +30,11 @@ export async function runDraftPublishingAttempt<T extends DraftResult>(
 ): Promise<T> {
   const { accountId, copyId } = input;
   if (!accountId?.trim() || !copyId?.trim()) return perform(() => {}, () => {}, () => {});
-  const product = await getProductCopyRecord(copyId);
+  const title = input.title || (await getProductCopyRecord(copyId))?.title || copyId;
   const id = crypto.randomUUID();
   const createdAt = Date.now();
   const attempt: ProductPublishingAttempt = {
-    id, accountId, copyId, title: product?.title || copyId, status: 'running',
+    id, accountId, copyId, title, status: 'running',
     createdAt, updatedAt: createdAt, events: [{ timestamp: createdAt, message: '开始上传草稿箱' }],
   };
   const table = extensionDb.productPublishingAttempts;

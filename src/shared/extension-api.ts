@@ -98,7 +98,9 @@ export const extensionApi = {
     finish: (taskId: string) => invoke('shopCollection:finish', taskId),
   },
   productCatalog: {
-    list: (after?: string) => invoke('productCatalog:list', after),
+    access: () => invoke('productCatalog:access'),
+    get: (id: string) => invoke('productCatalog:get', id),
+    list: (after?: string, search?: string) => invoke('productCatalog:list', after, search),
     import: (id: string) => invoke('productCatalog:import', id),
   },
   productCopy: {
@@ -158,7 +160,7 @@ export const extensionApi = {
       accountId: string,
       requestId: string,
       template: ProductPublishingTemplate,
-      options?: { force?: boolean; forceRefreshCache?: boolean },
+      options?: { force?: boolean; forceRefreshCache?: boolean; source?: 'cloud' },
     ) => invoke('productCopy:uploadToStore', copyId, accountId, requestId, template, options),
     onStoreUploadProgress: (callback: (payload: ProductCopyStoreUploadProgress) => void) =>
       onRuntimeEvent('productCopy:storeUploadProgress', callback),

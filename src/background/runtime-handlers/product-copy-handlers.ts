@@ -1,4 +1,4 @@
-import { importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
+import { checkCloudProductAccess, getCloudProduct, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
 import { readProductCopyBatch, updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
@@ -127,8 +127,15 @@ export function createProductCopyRuntimeHandlers(
       if (localDraft?.productId !== productId) throw new Error('该微信商品与当前店铺和本地商品的上架记录不匹配');
       return runSingleAuditPublication(accountId, productId, action);
     },
-    async 'productCatalog:list'([after]) {
-      return listSharedProducts(typeof after === 'string' ? after : undefined);
+    async 'productCatalog:access'() {
+      return checkCloudProductAccess();
+    },
+    async 'productCatalog:get'([id]) {
+      if (typeof id !== 'string') throw new Error('云端商品 ID 无效');
+      return getCloudProduct(id);
+    },
+    async 'productCatalog:list'([after, search]) {
+      return listSharedProducts(typeof after === 'string' ? after : undefined, typeof search === 'string' ? search : undefined);
     },
     async 'productCatalog:import'([id]) {
       if (typeof id !== 'string') throw new Error('共享商品 ID 无效');
@@ -208,13 +215,16 @@ export function createProductCopyRuntimeHandlers(
       if (typeof copyId !== 'string' || !copyId.trim() || typeof accountId !== 'string' || !accountId.trim()) {
         throw new Error('请选择本地商品和微信小店');
       }
+      // 云端上传每次重新拉取鉴权详情，即使本地已有同 ID 或已创建微信草稿。
+      const cloudProduct = (options as { source?: unknown } | undefined)?.source === 'cloud'
+        ? await getCloudProduct(copyId) : undefined;
       const force = Boolean((options as { force?: unknown } | undefined)?.force);
       const forceRefreshCache = Boolean((options as { forceRefreshCache?: unknown } | undefined)?.forceRefreshCache);
       const onProgress = typeof requestId === 'string' && requestId.length <= 100 ? (message: string) => {
         const payload: ProductCopyStoreUploadProgress = { requestId, accountId, timestamp: Date.now(), message };
         void chrome.runtime.sendMessage({ type: 'event', event: 'productCopy:storeUploadProgress', payload }).catch(() => {});
       } : undefined;
-      return runDraftPublishingAttempt({ copyId, accountId },
+      return runDraftPublishingAttempt({ copyId, accountId, title: cloudProduct?.title },
         async (progress, captureTemplate, captureCategoryConversion) => {
           const selectedTemplate = template as ProductPublishingTemplate;
           const settings = await requireAvailablePublishingTemplate(accountId, selectedTemplate);
@@ -230,7 +240,7 @@ export function createProductCopyRuntimeHandlers(
             }),
             settings,
             captureCategoryConversion,
-            { force, forceRefreshCache },
+            { force, forceRefreshCache, cloudProduct },
           );
         }, onProgress);
     },

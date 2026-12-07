@@ -1,31 +1,72 @@
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Descriptions, Drawer, Image, Input, Popconfirm, Space, Table, Tag, message } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Descriptions, Drawer, Image, Input, Popconfirm, Space, Spin, Table, Tag, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
-import type { Account, ProductCopyRecord } from '../../shared/types';
+import type { ProductLibraryRow } from '../../shared/product-catalog';
+import type { Account } from '../../shared/types';
 import { queryKeys } from '../../query/query-keys';
-import SharedProductLibrary from './SharedProductLibrary';
 import StoreDraftUploadDialog from './StoreDraftUploadDialog';
 
 interface Props {
+  source?: 'cloud';
   stores: Pick<Account, 'id' | 'name'>[];
   onGoStoreManagement?: () => void;
   onGoPublishing?: () => void;
 }
 
 /** 本地商品主工作台：浏览、预览、删除商品，并支持单品或勾选多品批量上传草稿箱。 */
-export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPublishing }: Props) {
+export default function ProductLibraryPage({ source, stores, onGoStoreManagement, onGoPublishing }: Props) {
+  const cloud = source === 'cloud';
+  const title = cloud ? '云端商品' : '本地商品';
   const queryClient = useQueryClient();
-  const [uploadProducts, setUploadProducts] = useState<ProductCopyRecord[]>([]);
+  const [uploadProducts, setUploadProducts] = useState<ProductLibraryRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
-  const [preview, setPreview] = useState<ProductCopyRecord>();
-  const [showShared, setShowShared] = useState(false);
+  const [previewId, setPreviewId] = useState<string>();
   const [keyword, setKeyword] = useState('');
+  const [cloudSearch, setCloudSearch] = useState('');
+
+  useEffect(() => {
+    if (!cloud) return;
+    const timer = setTimeout(() => setCloudSearch(keyword.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [cloud, keyword]);
 
   const products = useQuery({
     queryKey: queryKeys.productCopy.list,
     queryFn: extensionApi.productCopy.list,
+    enabled: !cloud,
+  });
+
+  const cloudProducts = useInfiniteQuery({
+    queryKey: ['productCatalog', 'products', cloudSearch],
+    queryFn: ({ pageParam }) => extensionApi.productCatalog.list(pageParam, cloudSearch),
+    initialPageParam: '',
+    getNextPageParam: page => page.nextCursor ?? undefined,
+    enabled: cloud,
+    gcTime: 0,
+    retry: false,
+  });
+
+  const cloudPreview = useQuery({
+    queryKey: ['productCatalog', 'detail', previewId],
+    queryFn: () => extensionApi.productCatalog.get(previewId!),
+    enabled: cloud && Boolean(previewId),
+    gcTime: 0,
+    retry: false,
+  });
+
+  const preview = cloud
+    ? cloudPreview.isError ? undefined : cloudPreview.data
+    : products.data?.find(item => item.id === previewId);
+
+  const importMutation = useMutation({
+    mutationFn: extensionApi.productCatalog.import,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      message.success('已加入本地商品');
+    },
+    onError: error => message.error(error.message),
   });
 
   const publishingRecords = useQuery({
@@ -64,8 +105,11 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
   }, [publishingRecords.data, storeNameById]);
 
   const search = keyword.trim().toLowerCase();
-  const records = products.data ?? [];
-  const visibleRecords = records.filter(item =>
+  const currentQuery = cloud ? cloudProducts : products;
+  const records = cloud
+    ? cloudProducts.isError ? [] : cloudProducts.data?.pages.flatMap(page => page.items) ?? []
+    : products.data ?? [];
+  const visibleRecords = cloud ? records : records.filter(item =>
     item.title.toLowerCase().includes(search) || item.id.toLowerCase().includes(search),
   );
   const selectedProducts = records.filter(item => selectedRowKeys.includes(item.id));
@@ -73,10 +117,9 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
   return (
     <div className="workspace-page">
       <Card
-        title={`本地商品（${records.length}）`}
+        title={cloud ? title : `${title}（${records.length}）`}
         extra={(
           <Space wrap>
-            <Button onClick={() => setShowShared(true)}>共享商品</Button>
             <Button
               type="primary"
               disabled={selectedProducts.length === 0}
@@ -85,21 +128,24 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
               批量上传草稿箱{selectedProducts.length > 0 ? `（${selectedProducts.length}）` : ''}
             </Button>
             <Input
-              aria-label="搜索本地商品"
+              aria-label={`搜索${title}`}
               placeholder="搜索商品标题或 ID"
               allowClear
               style={{ width: 220 }}
               value={keyword}
-              onChange={event => setKeyword(event.target.value)}
+              onChange={event => {
+                setKeyword(event.target.value);
+                if (cloud) setSelectedRowKeys([]);
+              }}
             />
           </Space>
         )}
       >
-        {products.error && <Alert showIcon type="error" title={products.error.message} />}
-        <Table<ProductCopyRecord>
+        {currentQuery.error && <Alert showIcon type="error" title={currentQuery.error.message} />}
+        <Table<ProductLibraryRow>
           rowKey="id"
           size="small"
-          loading={products.isPending}
+          loading={currentQuery.isPending || (cloud && keyword.trim() !== cloudSearch)}
           dataSource={visibleRecords}
           scroll={{ x: 920 }}
           pagination={{ pageSize: 10 }}
@@ -114,7 +160,7 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
               title: '采集检查',
               width: 140,
               render: (_, item) => (item.missingFields.length ? (
-                <Button type="link" size="small" onClick={() => setPreview(item)}>缺 {item.missingFields.length} 项 · 查看</Button>
+                <Button type="link" size="small" onClick={() => setPreviewId(item.id)}>缺 {item.missingFields.length} 项 · 查看</Button>
               ) : <Tag color="success">检查通过</Tag>),
             },
             {
@@ -135,9 +181,12 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
               width: 220,
               render: (_, item) => (
                 <Space size="small">
-                  <Button size="small" onClick={() => setPreview(item)}>预览</Button>
+                  <Button size="small" onClick={() => setPreviewId(item.id)}>预览</Button>
                   <Button size="small" type="primary" onClick={() => setUploadProducts([item])}>上传草稿箱</Button>
-                  <Popconfirm
+                  {cloud ? (
+                    <Button size="small" loading={importMutation.isPending && importMutation.variables === item.id}
+                      onClick={() => importMutation.mutate(item.id)}>加入本地</Button>
+                  ) : <Popconfirm
                     title="确认删除该本地商品？"
                     description="只删除本地采集快照，不影响已在微信小店创建的草稿。"
                     okText="删除"
@@ -147,15 +196,20 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
                     <Button size="small" danger loading={removeMutation.isPending && removeMutation.variables === item.id}>
                       删除
                     </Button>
-                  </Popconfirm>
+                  </Popconfirm>}
                 </Space>
               ),
             },
           ]}
         />
+        {cloud && cloudProducts.hasNextPage && (
+          <Button loading={cloudProducts.isFetchingNextPage} onClick={() => void cloudProducts.fetchNextPage()}>加载更多</Button>
+        )}
       </Card>
 
-      <Drawer open={Boolean(preview)} title="商品预览" size="large" onClose={() => setPreview(undefined)}>
+      <Drawer open={Boolean(previewId)} title="商品预览" size="large" onClose={() => setPreviewId(undefined)}>
+        {cloud && previewId && cloudPreview.isPending && <Spin />}
+        {cloud && cloudPreview.error && <Alert showIcon type="error" title={cloudPreview.error.message} />}
         {preview && <Space vertical size="middle">
           {preview.missingFields.length > 0 && <Alert type="warning" showIcon title="采集数据有缺项"
             description={preview.missingFields.map(field => collectionFieldLabels[field] ?? field).join('、')} />}
@@ -177,20 +231,14 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
           <Image.PreviewGroup>
             <Space wrap>{preview.images.detail.map((url, index) => <Image key={`${index}:${url}`} width={88} src={url} />)}</Space>
           </Image.PreviewGroup>
-          <Button type="primary" onClick={() => { setUploadProducts([preview]); setPreview(undefined); }}>上传草稿箱</Button>
+          <Button type="primary" onClick={() => { setUploadProducts([preview]); setPreviewId(undefined); }}>上传草稿箱</Button>
         </Space>}
       </Drawer>
-
-      {showShared && (
-        <SharedProductLibrary
-          localIds={records.map(item => item.id)}
-          onClose={() => setShowShared(false)}
-        />
-      )}
 
       {uploadProducts.length > 0 && (
         <StoreDraftUploadDialog
           products={uploadProducts}
+          source={source}
           stores={stores}
           onClose={() => setUploadProducts([])}
           onGoStoreManagement={onGoStoreManagement}

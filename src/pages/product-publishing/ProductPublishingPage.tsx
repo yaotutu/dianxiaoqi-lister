@@ -140,7 +140,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
       <Drawer title="上架记录详情" width={540} open={Boolean(record)} onClose={() => setSelected(undefined)}>
         {record && <Space vertical style={{ width: '100%' }}>
           <span>{shopNames.get(record.accountId) ?? record.accountId} · {record.title}</span>
-          <Typography.Text type="secondary">本地商品 ID {record.copyId}{record.productId ? ` · 微信商品 ID ${record.productId}` : ''}</Typography.Text>
+          <Typography.Text type="secondary">来源商品 ID {record.copyId}{record.productId ? ` · 微信商品 ID ${record.productId}` : ''}</Typography.Text>
           {record.status === 'interrupted' && <Alert type="warning" title="上传过程中断，最终结果未确认" />}
           {record.error && <Alert type="error" title={record.error} />}
           {record.template && <Typography.Text>上架模板{record.template.name ? `（${record.template.name}）` : ''} · 价格系数 {record.template.priceMultiplier}

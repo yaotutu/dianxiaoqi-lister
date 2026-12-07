@@ -38,7 +38,7 @@ test('collection, library, upload dialog, publishing records, and settings keep 
   assert.match(librarySource, /extensionApi\.productCopy\.remove/);
   assert.doesNotMatch(librarySource, /手动配置/);
 
-  assert.match(uploadDialogSource, /products: ProductCopyRecord\[\]/);
+  assert.match(uploadDialogSource, /products: UploadProduct\[\]/);
   assert.match(uploadDialogSource, /globalTemplates\.map/);
   assert.match(uploadDialogSource, /已有创建记录时强制重新创建草稿/);
   assert.match(uploadDialogSource, /强制重新匹配类目和属性（不走服务端缓存）/);
@@ -68,4 +68,12 @@ test('商品提审沿用 Manager 的手动启动和逐条执行日志界面', ()
   assert.match(auditSource, /开始提审/);
   assert.match(auditSource, /logs.map[\s\S]*>查审<\/Button>/);
   assert.doesNotMatch(auditSource, /rowSelection|查询审核状态|提审前类目诊断|微信草稿箱/);
+});
+
+test('cloud products have independent navigation and check access before mounting the shared library', () => {
+  const cloudPage = readFileSync(new URL('../src/pages/product-library/CloudProductLibraryPage.tsx', import.meta.url), 'utf8');
+  assert.match(layoutSource, /key: 'cloudProducts', label: '云端商品'/);
+  assert.match(cloudPage, /extensionApi\.productCatalog\.access/);
+  assert.match(cloudPage, /access\.data !== true[\s\S]*<ProductLibraryPage/);
+  assert.match(uploadDialogSource, /forceRefreshCache, source/);
 });

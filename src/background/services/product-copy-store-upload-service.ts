@@ -32,7 +32,7 @@ export interface StoreDraftUploadDependencies {
     input: CreateWxDraftBoxProductInput,
     onProgress?: (message: string) => void,
     onTemplateResolved?: (template: ProductPublishingTemplate) => void,
-    uploadOptions?: { forceRefreshCache?: boolean },
+    uploadOptions?: { forceRefreshCache?: boolean; cloudProduct?: ProductCopyRecord },
   ) => Promise<{ productId: string }>;
 }
 
@@ -46,6 +46,7 @@ const defaultDependencies: StoreDraftUploadDependencies = {
   createDraft: (input, onProgress, onTemplateResolved, uploadOptions) => createWxDraftBoxProductFromCopyRecord(input, {
     onProgress,
     onTemplateResolved,
+    getCopyRecord: uploadOptions?.cloudProduct ? async () => uploadOptions.cloudProduct! : undefined,
     getCategoryProductRule: () => getOrFetchWxCategoryProductRule(input.accountId, input.catIds),
     resolveAttributes: facts => resolveWishopAttributes(facts, undefined, {
       forceRefresh: Boolean(uploadOptions?.forceRefreshCache),
@@ -53,7 +54,7 @@ const defaultDependencies: StoreDraftUploadDependencies = {
   }),
 };
 
-const uploads = new Map<string, Promise<ProductCopyStoreUploadResult>>();
+const uploads = new Map<string, { source: 'cloud' | 'local'; request: Promise<ProductCopyStoreUploadResult> }>();
 
 function fallbackConversion(listing: ProductCopyRecord, paths: string[][]): WxCategoryConversionRecord {
   const primary = paths[0] ?? [];
@@ -123,7 +124,7 @@ async function upload(
   onTemplateResolved?: (template: ProductPublishingTemplate) => void,
   confirmedSettings?: ProductCopyDefaultSettings,
   onCategoryConversionResolved?: (record: WxCategoryConversionRecord) => void,
-  options?: { force?: boolean; forceRefreshCache?: boolean },
+  options?: { force?: boolean; forceRefreshCache?: boolean; cloudProduct?: ProductCopyRecord },
 ): Promise<ProductCopyStoreUploadResult> {
   onProgress?.('检查店铺绑定和已有草稿记录');
   const accounts = await dependencies.getAccounts();
@@ -134,8 +135,8 @@ async function upload(
     onProgress?.(`已有草稿记录 ${existing.productId}，本次将强制重新创建新草稿`);
   }
 
-  onProgress?.('读取本地采集商品');
-  const listing = await dependencies.getCopyRecord(copyId);
+  onProgress?.(options?.cloudProduct ? '使用云端商品快照' : '读取本地采集商品');
+  const listing = options?.cloudProduct ?? await dependencies.getCopyRecord(copyId);
   if (!listing) throw new Error('采集商品不存在或已删除');
 
   const forceRefresh = Boolean(options?.forceRefreshCache);
@@ -168,7 +169,7 @@ async function upload(
       const { productId } = await dependencies.createDraft({
         accountId, copyId, catIds, expressTemplateId, afterSaleAddressId, brandId,
         pricing, content, sku, defaultStockNum: sku.defaultStockNum, autoSourceBinding,
-      }, onProgress, onTemplateResolved, { forceRefreshCache: forceRefresh });
+      }, onProgress, onTemplateResolved, { forceRefreshCache: forceRefresh, cloudProduct: options?.cloudProduct });
       return { status: 'created', productId };
     } catch (error) {
       if (!(error instanceof MissingWxProductAttributesError)) throw error;
@@ -188,13 +189,15 @@ export function uploadProductCopyToStore(
   onTemplateResolved?: (template: ProductPublishingTemplate) => void,
   confirmedSettings?: ProductCopyDefaultSettings,
   onCategoryConversionResolved?: (record: WxCategoryConversionRecord) => void,
-  options?: { force?: boolean; forceRefreshCache?: boolean },
+  options?: { force?: boolean; forceRefreshCache?: boolean; cloudProduct?: ProductCopyRecord },
 ): Promise<ProductCopyStoreUploadResult> {
   const key = JSON.stringify([accountId, copyId]);
+  const source = options?.cloudProduct ? 'cloud' : 'local';
   const existing = uploads.get(key);
   if (existing) {
+    if (existing.source !== source) throw new Error('同一商品正在从另一商品库上传，请稍后重试');
     onProgress?.('同一商品已在上传，等待该请求完成');
-    return existing;
+    return existing.request;
   }
   const request = upload(
     copyId,
@@ -206,6 +209,6 @@ export function uploadProductCopyToStore(
     onCategoryConversionResolved,
     options,
   ).finally(() => uploads.delete(key));
-  uploads.set(key, request);
+  uploads.set(key, { source, request });
   return request;
 }

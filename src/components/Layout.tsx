@@ -2,7 +2,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { extensionApi } from '../shared/extension-api';
 import { Flex, Layout as AntLayout, Menu, Space, Spin, Typography, theme } from 'antd';
-import { AuditOutlined, DatabaseOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
+import { AuditOutlined, CloudOutlined, DatabaseOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -17,6 +17,7 @@ const StoreManagementPage = lazy(() => import('../pages/store-management/StoreMa
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
 const ProductLibraryPage = lazy(() => import('../pages/product-library/ProductLibraryPage'));
+const CloudProductLibraryPage = lazy(() => import('../pages/product-library/CloudProductLibraryPage'));
 const DraftBoxPage = lazy(() => import('../pages/draft-box/DraftBoxPage'));
 const ProductAuditPage = lazy(() => import('../pages/product-audit/ProductAuditPage'));
 const ProductPublishingPage = lazy(() => import('../pages/product-publishing/ProductPublishingPage'));
@@ -24,6 +25,7 @@ const ProductPublishingPage = lazy(() => import('../pages/product-publishing/Pro
 const MODULES: { key: DashboardModuleType; label: string }[] = [
   { key: 'productCollection', label: '商品采集' },
   { key: 'productLibrary', label: '本地商品' },
+  { key: 'cloudProducts', label: '云端商品' },
   { key: 'productPublishing', label: '上架记录' },
   { key: 'draftBox', label: '草稿箱' },
   { key: 'productAudit', label: '商品提审' },
@@ -34,6 +36,7 @@ const MODULES: { key: DashboardModuleType; label: string }[] = [
 const moduleIcons: Record<DashboardModuleType, React.ReactNode> = {
   productCollection: <LinkOutlined />,
   productLibrary: <DatabaseOutlined />,
+  cloudProducts: <CloudOutlined />,
   productPublishing: <RocketOutlined />,
   draftBox: <InboxOutlined />,
   productAudit: <AuditOutlined />,
@@ -114,6 +117,9 @@ const Layout: React.FC = () => {
                     onGoStoreManagement={goStoreManagement}
                     onGoPublishing={goProductPublishing}
                   />
+                )}
+                {activeModule === 'cloudProducts' && (
+                  <CloudProductLibraryPage stores={accounts} onGoStoreManagement={goStoreManagement} onGoPublishing={goProductPublishing} />
                 )}
                 {activeModule === 'productPublishing' && (
                   <ProductPublishingPage accounts={accounts} />

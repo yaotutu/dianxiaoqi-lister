@@ -293,3 +293,24 @@ test('forwards forceRefreshCache to category resolution and draft attribute reso
   assert.equal(draftForceRefresh, true);
   assert.match(progress.join('\n'), /已跳过缓存强制重新推理/);
 });
+
+test('cloud upload uses the authorized cloud snapshot for category matching and draft creation', async () => {
+  const cloudProduct = { ...sampleProductCopyRecord(), title: '云端版本' };
+  const dependencies: StoreDraftUploadDependencies = {
+    getAccounts: async () => [{ id: 'store-a' }],
+    getCreatedProduct: async () => null,
+    getDefaults: async accountId => defaultProductCopySettings(accountId),
+    getCopyRecord: async () => assert.fail('Cloud upload must not read a local product snapshot'),
+    resolveCategory: async listing => {
+      assert.equal(listing, cloudProduct);
+      return [['1', '2', '3']];
+    },
+    createDraft: async (_input, _progress, _template, options) => {
+      assert.equal(options?.cloudProduct, cloudProduct);
+      return { productId: '789' };
+    },
+  };
+  const result = await uploadProductCopyToStore(cloudProduct.id, 'store-a', dependencies, undefined,
+    undefined, undefined, undefined, { cloudProduct });
+  assert.deepEqual(result, { status: 'created', productId: '789' });
+});

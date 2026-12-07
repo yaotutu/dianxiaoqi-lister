@@ -29,28 +29,51 @@ async function readCatalog<T>(path: string): Promise<T> {
   const connection = await getCatalogConnection();
   if (!connection) throw new Error('请先在设置中配置店小七服务端令牌');
   const response = await requestCatalog(connection, path);
-  if (!response.ok) throw new Error(`读取共享商品失败（${response.status}）`);
+  if (response.status === 403) throw new Error('当前账号未开通云端商品权限');
+  if (!response.ok) throw new Error(`读取云端商品失败（${response.status}）`);
   return response.json();
 }
 
-export function listSharedProducts(after?: string): Promise<ProductCatalogPageResult> {
-  return readCatalog(after ? `?after=${encodeURIComponent(after)}` : '');
+export async function checkCloudProductAccess(): Promise<boolean> {
+  const connection = await getCatalogConnection();
+  if (!connection) return false;
+  const response = await fetch(`${connection.baseUrl}/v1/system/products/lister`, {
+    headers: { Authorization: `Bearer ${connection.token}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.status === 401 || response.status === 403) return false;
+  if (!response.ok) throw new Error('无法校验云端商品权限');
+  const { access } = await response.json() as { access?: { enabled?: boolean; catalogRead?: boolean } };
+  return access?.enabled === true && access.catalogRead === true;
 }
 
-/** 导入使用现有本地商品格式。已有本地版本保留，导入不重复触发同步。 */
-export async function importSharedProduct(id: string): Promise<void> {
+export function listSharedProducts(after?: string, search?: string): Promise<ProductCatalogPageResult> {
+  const query = new URLSearchParams();
+  if (after) query.set('after', after);
+  if (search) query.set('search', search);
+  return readCatalog(query.size ? `?${query}` : '');
+}
+
+/** 每次读取详情都用当前凭据向服务端取最新版本。 */
+export async function getCloudProduct(id: string): Promise<ProductCopyRecord> {
   if (!/^(taobao|tmall):\d{1,32}$/u.test(id)) throw new Error('共享商品 ID 无效');
   const { snapshot, updatedAt } = await readCatalog<{ snapshot: CatalogSnapshot; updatedAt: number }>(
     `/products/${encodeURIComponent(id)}`,
   );
   const host = snapshot.identity.platform === 'tmall' ? 'detail.tmall.com' : 'item.taobao.com';
   const url = `https://${host}/item.htm?id=${snapshot.identity.itemId}`;
-  const listing: ProductCopyRecord = {
+  return {
     ...snapshot, id, updatedAt, sourceUrl: url,
     identity: { ...snapshot.identity, url },
     images: { ...snapshot.images, assets: [] },
     diagnostics: { usedPageModel: false, usedDocumentFallback: false, sources: {}, warnings: [] },
   };
+}
+
+/** 显式导入保留已有本地版本，导入不重复触发同步。 */
+export async function importSharedProduct(id: string): Promise<void> {
+  const listing = await getCloudProduct(id);
   await extensionDb.transaction('rw', extensionDb.productCopyRecords, async () => {
     if (!await extensionDb.productCopyRecords.get(id)) await extensionDb.productCopyRecords.add(listing);
     else throw new Error('本地已有该商品，可以直接上架');

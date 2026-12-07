@@ -6,8 +6,10 @@ export type CatalogSnapshot = Omit<ProductCopyRecord, 'identity' | 'id' | 'sourc
   images: Pick<ProductCopyRecord['images'], 'main' | 'detail'>;
 };
 
+export type ProductLibraryRow = Pick<ProductCopyRecord, 'id' | 'title' | 'updatedAt' | 'collectedAt' | 'missingFields'>;
+
 export interface ProductCatalogPageResult {
-  items: Array<{ id: string; title: string; updatedAt: number }>;
+  items: ProductLibraryRow[];
   nextCursor: string | null;
 }
 

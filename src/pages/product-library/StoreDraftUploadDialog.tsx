@@ -33,19 +33,22 @@ const statusLabels: Record<UploadTaskRow['status'], string> = {
 };
 
 interface Props {
-  products: ProductCopyRecord[];
+  products: UploadProduct[];
+  source?: 'cloud';
   stores: Store[];
   onClose: () => void;
   onGoStoreManagement?: () => void;
   onGoPublishing?: () => void;
 }
 
+type UploadProduct = Pick<ProductCopyRecord, 'id' | 'title'>;
+
 function makeTaskKey(productId: string, storeId: string): string {
   return `${productId}::${storeId}`;
 }
 
 /** 展示用户确认的目标店铺，依次提交独立请求并支持单品/多品批量创建微信草稿。 */
-export default function StoreDraftUploadDialog({ products, stores, onClose, onGoStoreManagement, onGoPublishing }: Props) {
+export default function StoreDraftUploadDialog({ products, source, stores, onClose, onGoStoreManagement, onGoPublishing }: Props) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const [mode, setMode] = useState<'single' | 'all'>('single');
@@ -110,7 +113,7 @@ export default function StoreDraftUploadDialog({ products, stores, onClose, onGo
     setResults(rows => rows.map(row => (row.rowKey === rowKey ? { ...row, ...patch } : row)));
   }
 
-  async function runTasks(tasks: Array<{ product: ProductCopyRecord; store: Store }>, force = forceRecreate) {
+  async function runTasks(tasks: Array<{ product: UploadProduct; store: Store }>, force = forceRecreate) {
     if (!effectiveTemplate || tasks.length === 0) return;
     const chosenTemplate = effectiveTemplate;
     setRunning(true);
@@ -154,7 +157,7 @@ export default function StoreDraftUploadDialog({ products, stores, onClose, onGo
             name: chosenTemplate.name,
             priceMultiplier: chosenTemplate.priceMultiplier,
             expressTemplateId: settings.expressTemplateId,
-          }, { force, forceRefreshCache });
+          }, { force, forceRefreshCache, source });
           updateRow(rowKey, { status: result.status, wxProductId: result.productId });
           appendLog(store.name, result.status === 'created'
             ? `草稿已创建，微信商品 ID ${result.productId}`
@@ -181,7 +184,7 @@ export default function StoreDraftUploadDialog({ products, stores, onClose, onGo
 
   function startInitialUpload() {
     if (!canUpload) return;
-    const tasks: Array<{ product: ProductCopyRecord; store: Store }> = [];
+    const tasks: Array<{ product: UploadProduct; store: Store }> = [];
     for (const product of products) {
       for (const store of targets) {
         tasks.push({ product, store });
@@ -195,7 +198,7 @@ export default function StoreDraftUploadDialog({ products, stores, onClose, onGo
     const storeById = new Map(stores.map(item => [item.id, item]));
     const tasks = rows
       .map(row => ({ product: productById.get(row.productId), store: storeById.get(row.storeId) }))
-      .filter((item): item is { product: ProductCopyRecord; store: Store } => Boolean(item.product && item.store));
+      .filter((item): item is { product: UploadProduct; store: Store } => Boolean(item.product && item.store));
     void runTasks(tasks, forceOverride);
   }
 

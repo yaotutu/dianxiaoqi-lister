@@ -76,6 +76,7 @@ const FEATURE_CHANNELS = {
   'taobaoLogin:openLoginPage': null,
   'settings:get': null,
   'settings:update': null,
+  'settings:getWishopProfile': null,
   'settings:testWishopServer': null,
   'app:version': null,
 };

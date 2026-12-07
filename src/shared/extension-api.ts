@@ -198,6 +198,7 @@ export const extensionApi = {
   settings: {
     get: (): Promise<AppSettings> => invoke('settings:get'),
     update: (patch: AppSettingsPatch): Promise<AppSettings> => invoke('settings:update', patch),
+    getWishopProfile: () => invoke('settings:getWishopProfile'),
     testWishopServer: (input: WishopServerConnectionTestInput): Promise<WishopServerConnectionTestResult> =>
       invoke('settings:testWishopServer', input),
   },

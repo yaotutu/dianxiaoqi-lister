@@ -1,3 +1,4 @@
+import type { WishopListerProfile } from './settings';
 import type { ProductCatalogPageResult } from './product-catalog';
 /** 上货工作台的全局 IPC 协议，由 extensionApi 暴露给页面。 */
 import type { DraftBoxDeleteItem, DraftBoxFilter, DraftBoxListResult } from './draft-box';
@@ -118,6 +119,7 @@ export interface RuntimeChannels {
 
   'settings:get': { args: []; result: AppSettings };
   'settings:update': { args: [patch: AppSettingsPatch]; result: AppSettings };
+  'settings:getWishopProfile': { args: []; result: WishopListerProfile };
   'settings:testWishopServer': { args: [input: WishopServerConnectionTestInput]; result: WishopServerConnectionTestResult };
 
   'app:version': { args: []; result: string };

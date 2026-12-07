@@ -33,6 +33,9 @@ export const queryKeys = {
   activityLogs: {
     list: ['activityLogs'] as const,
   },
+  wishopServer: {
+    profile: (baseUrl: string, userId: string) => ['wishopServer', 'profile', baseUrl, userId] as const,
+  },
   appSettings: {
     item: ['appSettings'] as const,
   },

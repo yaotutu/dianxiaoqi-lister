@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Form, Input, Space, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Descriptions, Form, Input, Space, Tag, Typography, message } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type { WishopServerConnectionTestResult } from '../../shared/settings';
@@ -12,6 +12,7 @@ import {
 
 interface WishopServerFormValues {
   baseUrl: string;
+  userId: string;
   token: string;
 }
 
@@ -38,7 +39,7 @@ export default function WishopServerSettingsCard() {
   const [form] = Form.useForm<WishopServerFormValues>();
   const queryClient = useQueryClient();
   const [testResult, setTestResult] = useState<WishopServerConnectionTestResult | null>(null);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.appSettings.item,
@@ -47,42 +48,40 @@ export default function WishopServerSettingsCard() {
 
   const savedServer = settingsQuery.data?.wishopServer;
   const savedBaseUrl = savedServer?.baseUrl || WISHOP_SERVER_ORIGIN;
-  const hasSavedToken = Boolean(savedServer?.token);
-  const watchedBaseUrl = Form.useWatch('baseUrl', form);
-  const normalizedWatchedUrl = (() => {
-    try {
-      return normalizeWishopServerBaseUrl(watchedBaseUrl);
-    } catch {
-      return watchedBaseUrl?.trim() ?? '';
-    }
-  })();
-  const isSameAsSavedUrl = normalizedWatchedUrl === savedBaseUrl;
-  const canReuseToken = hasSavedToken && isSameAsSavedUrl;
+  const hasAccount = Boolean(savedServer?.userId && savedServer.token);
+  const profileQuery = useQuery({
+    queryKey: queryKeys.wishopServer.profile(savedBaseUrl, savedServer?.userId ?? ''),
+    queryFn: extensionApi.settings.getWishopProfile,
+    enabled: hasAccount,
+    gcTime: 0,
+    retry: false,
+  });
+  const profile = profileQuery.isSuccess ? profileQuery.data : undefined;
 
   useEffect(() => {
     if (!savedServer) return;
     form.setFieldsValue({
-      baseUrl: savedServer.baseUrl || WISHOP_SERVER_ORIGIN,
+      baseUrl: savedBaseUrl,
+      userId: savedServer.userId,
       token: '',
     });
-  }, [savedServer, form]);
+  }, [savedServer, savedBaseUrl, form]);
 
   const saveMutation = useMutation({
     mutationFn: async (values: WishopServerFormValues) => {
-      setPermissionError(null);
+      setFormError(null);
       const baseUrl = await ensureHostPermission(values.baseUrl);
-      const inputToken = values.token?.trim() ?? '';
-      // 地址未变且未填新 Token 时保留原 Token；更换地址且未填新 Token 时清空，避免把旧服务令牌发给新地址。
-      const nextToken = inputToken || (baseUrl === savedBaseUrl ? savedServer?.token ?? '' : '');
       return extensionApi.settings.update({
-        wishopServer: { baseUrl, token: nextToken },
+        wishopServer: { baseUrl, userId: values.userId.trim(), token: values.token.trim() },
       });
     },
     onSuccess: updated => {
       queryClient.setQueryData(queryKeys.appSettings.item, updated);
-      void queryClient.invalidateQueries({ queryKey: ['wishopServer', 'ping'] });
+      void queryClient.invalidateQueries({ queryKey: ['wishopServer'] });
+      void queryClient.invalidateQueries({ queryKey: ['productCatalog'] });
       form.setFieldsValue({
         baseUrl: updated.wishopServer.baseUrl,
+        userId: updated.wishopServer.userId,
         token: '',
       });
       setTestResult(null);
@@ -90,19 +89,20 @@ export default function WishopServerSettingsCard() {
     },
     onError: error => {
       const text = error instanceof Error ? error.message : '保存店小七服务端配置失败';
-      setPermissionError(text);
+      setFormError(text);
     },
   });
 
   const testMutation = useMutation({
     mutationFn: async () => {
-      setPermissionError(null);
+      setFormError(null);
       setTestResult(null);
       const values = await form.validateFields();
       const baseUrl = await ensureHostPermission(values.baseUrl);
       return extensionApi.settings.testWishopServer({
         baseUrl,
-        token: values.token?.trim() || undefined,
+        userId: values.userId.trim(),
+        token: values.token.trim(),
       });
     },
     onSuccess: result => {
@@ -111,41 +111,58 @@ export default function WishopServerSettingsCard() {
     onError: error => {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
       const text = error instanceof Error ? error.message : '店小七服务端连接测试失败';
-      setPermissionError(text);
+      setFormError(text);
     },
   });
 
-  const clearTokenMutation = useMutation({
+  const clearCredentialsMutation = useMutation({
     mutationFn: () => extensionApi.settings.update({
-      wishopServer: { baseUrl: savedBaseUrl, token: '' },
+      wishopServer: { baseUrl: savedBaseUrl, userId: '', token: '' },
     }),
     onSuccess: updated => {
       queryClient.setQueryData(queryKeys.appSettings.item, updated);
-      void queryClient.invalidateQueries({ queryKey: ['wishopServer', 'ping'] });
-      form.setFieldValue('token', '');
+      void queryClient.invalidateQueries({ queryKey: ['wishopServer'] });
+      void queryClient.invalidateQueries({ queryKey: ['productCatalog'] });
+      form.setFieldsValue({ userId: '', token: '' });
       setTestResult(null);
-      message.success('已清空访问令牌');
+      message.success('已清空服务端凭据');
     },
   });
 
   return (
     <Card
       title="店小七服务端"
-      extra={hasSavedToken ? <Tag color="green">已配置令牌</Tag> : <Tag>未配置令牌</Tag>}
+      extra={hasAccount ? <Tag color="green">已配置账号</Tag> : <Tag>未配置账号</Tag>}
     >
       <Space orientation="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">
-          用于集中处理微信类目匹配、商品必填属性补齐等服务端能力。默认连接公网店小七服务端（{WISHOP_SERVER_ORIGIN}）；如需切换其他环境（如本机开发服务 http://127.0.0.1:3430），可直接修改地址并填写对应访问令牌。
+          用于集中处理微信类目匹配、商品必填属性补齐等服务端能力。默认连接公网店小七服务端（{WISHOP_SERVER_ORIGIN}）；如需切换其他环境（如本机开发服务 http://127.0.0.1:3430），请填写对应的用户 ID 和访问令牌。
         </Typography.Text>
 
+        {hasAccount && profileQuery.isPending && <Typography.Text type="secondary">正在读取账号资料</Typography.Text>}
+        {hasAccount && profileQuery.error && <Alert type="warning" title={profileQuery.error.message}
+          action={<Button size="small" onClick={() => void profileQuery.refetch()}>重新读取</Button>} />}
+        {hasAccount && profile && (
+          <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} title="当前账号" items={[
+            { key: 'name', label: '账号名称', children: profile.user.name },
+            { key: 'id', label: '用户 ID', children: <Typography.Text copyable>{profile.user.id}</Typography.Text> },
+            { key: 'tier', label: '用户档位', children: profile.access.tier === 'paid' ? '付费用户' : '普通用户' },
+            { key: 'enabled', label: '上货插件', children: profile.access.enabled ? '已开通' : '未开通' },
+            { key: 'model', label: '今日大模型调用', children: profile.model.limit === null
+              ? `已用 ${profile.model.used} 次 · 无限次`
+              : `已用 ${profile.model.used} / ${profile.model.limit} 次 · 剩余 ${profile.model.remaining} 次` },
+            { key: 'catalogRead', label: '云端商品读取', children: profile.access.enabled && profile.access.catalogRead ? '已开通' : '未开通' },
+            { key: 'createdAt', label: '账号创建时间', children: new Date(profile.user.createdAt).toLocaleString('zh-CN') },
+            { key: 'tokenUpdatedAt', label: '令牌签发时间', children: new Date(profile.user.tokenUpdatedAt).toLocaleString('zh-CN') },
+          ]} />
+        )}
+
         {settingsQuery.error && <Alert type="error" title={settingsQuery.error.message} />}
-        {permissionError && <Alert type="error" title={permissionError} />}
+        {formError && <Alert type="error" title={formError} />}
         {testResult && (
           <Alert
             type={testResult.ready.db && testResult.ready.catalog && testResult.ready.llm ? 'success' : 'warning'}
-            title={testResult.user
-              ? `连接成功（用户：${testResult.user.name}，ID：${testResult.user.id}）`
-              : `连接成功（身份：${testResult.client}）`}
+            title={`连接成功（用户：${testResult.user.name}，ID：${testResult.user.id}）`}
             description={`数据库：${testResult.ready.db ? '正常' : '异常'} ｜ 类目表：${testResult.ready.catalog ? '已加载' : '未加载'} ｜ 模型配置：${testResult.ready.llm ? '已就绪' : '未配置（服务端缺少模型密钥）'}`}
           />
         )}
@@ -153,7 +170,8 @@ export default function WishopServerSettingsCard() {
         <Form<WishopServerFormValues>
           form={form}
           layout="vertical"
-          initialValues={{ baseUrl: WISHOP_SERVER_ORIGIN, token: '' }}
+          initialValues={{ baseUrl: WISHOP_SERVER_ORIGIN, userId: '', token: '' }}
+          onValuesChange={() => { setTestResult(null); setFormError(null); }}
           onFinish={values => saveMutation.mutate(values)}
           style={{ maxWidth: 480 }}
         >
@@ -173,15 +191,14 @@ export default function WishopServerSettingsCard() {
             <Input placeholder={`例如：${WISHOP_SERVER_ORIGIN} 或 http://127.0.0.1:3430`} />
           </Form.Item>
 
-          <Form.Item
-            name="token"
-            label="访问令牌（Bearer Token）"
-            extra={canReuseToken ? '当前地址已保存令牌，留空将保留现有令牌；若需更换请直接输入新令牌。' : '所有服务端均强制鉴权，请填写管理员签发的访问令牌。'}
-          >
-            <Input.Password
-              autoComplete="off"
-              placeholder={canReuseToken ? '留空保留现有令牌' : '输入服务分配的 Bearer Token'}
-            />
+          <Form.Item name="userId" label="用户 ID"
+            rules={[{ required: true, whitespace: true, message: '请输入管理员提供的用户 ID' }]}>
+            <Input autoComplete="off" placeholder="输入用户 ID" />
+          </Form.Item>
+
+          <Form.Item name="token" label="访问令牌（Bearer Token）"
+            rules={[{ required: true, whitespace: true, message: '请输入管理员签发的访问令牌' }]}>
+            <Input.Password autoComplete="off" placeholder="输入访问令牌以验证并保存" />
           </Form.Item>
 
           <Space wrap>
@@ -189,25 +206,25 @@ export default function WishopServerSettingsCard() {
               type="primary"
               htmlType="submit"
               loading={saveMutation.isPending}
-              disabled={testMutation.isPending}
+              disabled={testMutation.isPending || clearCredentialsMutation.isPending}
             >
               保存服务端配置
             </Button>
             <Button
               loading={testMutation.isPending}
-              disabled={saveMutation.isPending}
+              disabled={saveMutation.isPending || clearCredentialsMutation.isPending}
               onClick={() => testMutation.mutate()}
             >
               测试连接
             </Button>
-            {hasSavedToken && (
+            {hasAccount && (
               <Button
                 danger
-                loading={clearTokenMutation.isPending}
+                loading={clearCredentialsMutation.isPending}
                 disabled={saveMutation.isPending || testMutation.isPending}
-                onClick={() => clearTokenMutation.mutate()}
+                onClick={() => clearCredentialsMutation.mutate()}
               >
-                清空令牌
+                清空凭据
               </Button>
             )}
           </Space>

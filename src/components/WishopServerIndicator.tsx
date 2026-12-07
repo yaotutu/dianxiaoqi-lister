@@ -16,20 +16,26 @@ export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ on
     queryFn: () => extensionApi.settings.get(),
   });
 
-  const baseUrl = settingsQuery.data?.wishopServer.baseUrl || WISHOP_SERVER_ORIGIN;
+  const server = settingsQuery.data?.wishopServer;
+  const baseUrl = server?.baseUrl || WISHOP_SERVER_ORIGIN;
+  const configured = Boolean(server?.userId && server.token);
 
   const pingQuery = useQuery({
-    queryKey: ['wishopServer', 'ping', baseUrl],
-    queryFn: () => extensionApi.settings.testWishopServer({ baseUrl }),
-    enabled: Boolean(settingsQuery.data),
+    queryKey: ['wishopServer', 'ping', baseUrl, server?.userId],
+    queryFn: () => extensionApi.settings.testWishopServer(server!),
+    enabled: configured,
     refetchInterval: 60_000,
     retry: false,
   });
 
   const style: React.CSSProperties = { cursor: onClick ? 'pointer' : 'default' };
 
-  if (settingsQuery.isPending || pingQuery.isPending) {
+  if (settingsQuery.isPending || (configured && pingQuery.isPending)) {
     return <Tag color="default" style={style} onClick={onClick}>服务端检测中</Tag>;
+  }
+
+  if (!configured) {
+    return <Tag color="warning" style={style} onClick={onClick}>服务端未配置</Tag>;
   }
 
   if (pingQuery.isError || !pingQuery.data) {

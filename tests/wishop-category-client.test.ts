@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import 'fake-indexeddb/auto';
 import {
   resolveWishopAttributes,
   resolveWishopCategory,
   resolveWishopCategoryDetail,
   testWishopServerConnection,
 } from '../src/background/services/wishop-category-client.ts';
-import { DEFAULT_APP_SETTINGS, type AppSettings } from '../src/shared/settings.ts';
+import { DEFAULT_APP_SETTINGS, normalizeWishopServerSettings, type AppSettings } from '../src/shared/settings.ts';
 import {
   getWishopServerOriginPattern,
   normalizeWishopServerBaseUrl,
@@ -14,10 +15,10 @@ import {
 } from '../src/shared/wishop-server.ts';
 import { sampleProductCopyRecord } from './product-copy-fixtures.ts';
 
-function mockSettings(baseUrl = 'http://127.0.0.1:3430', token = ''): () => Promise<AppSettings> {
+function mockSettings(baseUrl = 'http://127.0.0.1:3430', token = 'test-token'): () => Promise<AppSettings> {
   return async () => ({
     ...DEFAULT_APP_SETTINGS,
-    wishopServer: { baseUrl, token },
+    wishopServer: { baseUrl, userId: 'usr_abc123', token },
   });
 }
 
@@ -84,43 +85,32 @@ test('parses unified server error body and requestId on attribute failures', asy
   );
 });
 
-test('testWishopServerConnection reuses saved token only when baseUrl matches', async () => {
-  const sameUrlResult = await testWishopServerConnection(
-    { baseUrl: 'http://10.0.0.8:3430/' },
-    {
-      getSettings: mockSettings('http://10.0.0.8:3430', 'saved-tok'),
-      fetch: async (url, init) => {
-        assert.equal(url, 'http://10.0.0.8:3430/v1/system/ping');
-        assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer saved-tok');
-        return Response.json({
-          ok: true,
-          user: { id: 'usr_abc123', name: 'alice' },
-          client: 'alice',
-          ready: { db: true, catalog: true, llm: true },
-          requestId: 'req-ping',
-        });
-      },
-    },
-  );
-  assert.equal(sameUrlResult.client, 'alice');
-  assert.deepEqual(sameUrlResult.user, { id: 'usr_abc123', name: 'alice' });
-  assert.equal(sameUrlResult.ready.llm, true);
+test('connection test requires an explicit matching pair and sends only the Bearer token', async () => {
+  const input = { baseUrl: 'http://10.0.0.8:3430/', userId: 'usr_abc123', token: 'provided-token' };
+  const fetcher: typeof fetch = async (url, init) => {
+    assert.equal(url, 'http://10.0.0.8:3430/v1/system/ping');
+    assert.deepEqual(init?.headers, { Authorization: 'Bearer provided-token' });
+    assert.equal(init?.redirect, 'error');
+    return Response.json({
+      ok: true,
+      user: { id: 'usr_abc123', name: 'alice' },
+      client: 'alice',
+      ready: { db: true, catalog: true, llm: true },
+    });
+  };
+  const result = await testWishopServerConnection(input, { fetch: fetcher });
+  assert.equal(result.user.id, input.userId);
+  await assert.rejects(testWishopServerConnection({ ...input, userId: 'another-user' }, { fetch: fetcher }), /不匹配/);
+  await assert.rejects(testWishopServerConnection({ ...input, token: '' }, {
+    fetch: async () => assert.fail('不应发送旧令牌'),
+    getSettings: mockSettings(),
+  }), /同时填写/);
+});
 
-  // 切换到新地址且未提供 token 时，绝不能把旧地址的 token 发出。
-  await testWishopServerConnection(
-    { baseUrl: 'http://10.0.0.9:3430' },
-    {
-      getSettings: mockSettings('http://10.0.0.8:3430', 'saved-tok'),
-      fetch: async (_url, init) => {
-        assert.equal((init?.headers as Record<string, string>).Authorization, undefined);
-        return Response.json({
-          ok: true,
-          client: 'local',
-          ready: { db: true, catalog: true, llm: false },
-        });
-      },
-    },
-  );
+test('an old token-only configuration normalizes to an unconfigured account', () => {
+  assert.deepEqual(normalizeWishopServerSettings({ baseUrl: 'https://wishop.internal', token: 'old-token' }), {
+    baseUrl: 'https://wishop.internal', userId: '', token: '',
+  });
 });
 
 test('uses server-side attribute completion without reading the extension AI settings', async () => {
@@ -196,4 +186,21 @@ test('resolveWishopCategoryDetail preserves full server conversion details', asy
   assert.equal(detail.conversion.forcedRefresh, true);
   assert.equal(detail.conversion.selectedPath, '家装建材 / 五金工具 / 工具组套');
   assert.equal(detail.conversion.candidates.length, 2);
+});
+
+test('settings persist only verified credentials and retain the previous pair on failure', async t => {
+  const { getAppSettings, updateAppSettings } = await import('../src/background/store/settings-repository.ts');
+  const baseUrl = 'https://wishop.internal';
+  const saved = { baseUrl, userId: 'usr_abc123', token: 'verified-token' };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    ok: true,
+    user: { id: saved.userId, name: 'alice' },
+    ready: { db: true, catalog: true, llm: true },
+  }));
+
+  await updateAppSettings({ wishopServer: saved });
+  await assert.rejects(updateAppSettings({ wishopServer: { ...saved, userId: 'another-user' } }), /不匹配/);
+  assert.deepEqual((await getAppSettings()).wishopServer, saved);
+  await updateAppSettings({ wishopServer: { baseUrl, userId: '', token: '' } });
+  assert.deepEqual((await getAppSettings()).wishopServer, { baseUrl, userId: '', token: '' });
 });

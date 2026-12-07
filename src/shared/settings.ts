@@ -45,17 +45,22 @@ export interface ViolationWordsSettings {
 /** 团队自建店小七服务端连接配置。 */
 export interface WishopServerSettings {
   baseUrl: string;
+  userId: string;
   token: string;
 }
 
-export interface WishopServerConnectionTestInput {
-  baseUrl: string;
-  token?: string;
+export type WishopServerConnectionTestInput = WishopServerSettings;
+
+export interface WishopListerProfile {
+  user: { id: string; name: string; status: 'active'; createdAt: number; tokenUpdatedAt: number };
+  access: { enabled: boolean; tier: 'free' | 'paid'; unlimitedModel: boolean; catalogRead: boolean; catalogUpload: boolean };
+  model: { used: number; pending: number; limit: number | null; remaining: number | null };
+  catalogUpload: { used: number; limit: number; remaining: number };
 }
 
 export interface WishopServerConnectionTestResult {
   ok: true;
-  user?: {
+  user: {
     id: string;
     name: string;
   };
@@ -91,7 +96,7 @@ export interface AppSettingsPatch {
   purchaseLink?: Partial<PurchaseLinkSettings>;
   aiService?: Partial<AiServiceSettings>;
   violationWords?: Partial<ViolationWordsSettings>;
-  wishopServer?: Partial<WishopServerSettings>;
+  wishopServer?: WishopServerSettings;
   publishingTemplates?: PublishingTemplateItem[];
 }
 
@@ -158,6 +163,7 @@ export const DEFAULT_VIOLATION_WORDS_SETTINGS: ViolationWordsSettings = {
 
 export const DEFAULT_WISHOP_SERVER_SETTINGS: WishopServerSettings = {
   baseUrl: WISHOP_SERVER_ORIGIN,
+  userId: '',
   token: '',
 };
 
@@ -304,10 +310,9 @@ export function normalizeViolationWordsSettings(input?: Partial<ViolationWordsSe
 
 export function normalizeWishopServerSettings(input?: Partial<WishopServerSettings>): WishopServerSettings {
   const baseUrl = normalizeBaseUrl(input?.baseUrl) || WISHOP_SERVER_ORIGIN;
-  return {
-    baseUrl,
-    token: normalizeOptionalText(input?.token),
-  };
+  const userId = normalizeOptionalText(input?.userId);
+  const token = normalizeOptionalText(input?.token);
+  return userId && token ? { baseUrl, userId, token } : { baseUrl, userId: '', token: '' };
 }
 
 /** 归一化全局上架模板列表：过滤非法项、按 ID 去重、兜底默认模板并保证仅有一个默认项。 */

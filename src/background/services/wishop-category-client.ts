@@ -62,6 +62,7 @@ async function postModelRequest(fetcher: typeof fetch, url: string, token: strin
     method: 'POST',
     headers: buildAuthHeaders(token, { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }),
     body: JSON.stringify(body),
+    redirect: 'error',
     signal: AbortSignal.timeout(timeout),
   };
   try {
@@ -103,7 +104,8 @@ function formatServerError(response: Response, payload: unknown, prefix: string)
 async function resolveConnectionConfig(getSettings: () => Promise<AppSettings>): Promise<{ baseUrl: string; token: string }> {
   const settings = await getSettings();
   const baseUrl = normalizeWishopServerBaseUrl(settings.wishopServer?.baseUrl);
-  const token = settings.wishopServer?.token?.trim() ?? '';
+  const { userId, token } = settings.wishopServer;
+  if (!userId || !token) throw new Error('请在设置中配置用户 ID 和访问令牌');
   return { baseUrl, token };
 }
 
@@ -272,29 +274,21 @@ export async function resolveWishopAttributes(
   return payload;
 }
 
-/**
- * 测试店小七服务端连通性与访问令牌：
- * - 若表单未输入新 Token 且地址未变，安全复用已保存的 Token；地址已变更时不带旧 Token，防止泄露。
- */
+/** 向服务端核对令牌所属的用户。用户 ID 只参与本地配对校验。 */
 export async function testWishopServerConnection(
   input: WishopServerConnectionTestInput,
   deps?: WishopClientDependencies,
 ): Promise<WishopServerConnectionTestResult> {
-  const { fetcher, getSettings } = normalizeDependencies(deps);
+  const { fetcher } = normalizeDependencies(deps);
   const targetBaseUrl = normalizeWishopServerBaseUrl(input.baseUrl);
-  const explicitToken = input.token?.trim() ?? '';
-
-  let effectiveToken = explicitToken;
-  if (!effectiveToken) {
-    const saved = await resolveConnectionConfig(getSettings);
-    if (saved.baseUrl === targetBaseUrl && saved.token) {
-      effectiveToken = saved.token;
-    }
-  }
+  const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
+  const token = typeof input.token === 'string' ? input.token.trim() : '';
+  if (!userId || !token) throw new Error('请同时填写用户 ID 和访问令牌');
 
   const response = await fetcher(`${targetBaseUrl}/v1/system/ping`, {
     method: 'GET',
-    headers: buildAuthHeaders(effectiveToken),
+    headers: buildAuthHeaders(token),
+    redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   }).catch(() => {
     throw new Error('无法连接到店小七服务端，请确认地址正确且服务已启动');
@@ -314,12 +308,14 @@ export async function testWishopServerConnection(
     : null;
   const user = rawUser && typeof rawUser.id === 'string' && typeof rawUser.name === 'string'
     ? { id: rawUser.id, name: rawUser.name }
-    : undefined;
+    : null;
+  if (!user) throw new Error('服务端未返回有效的用户身份');
+  if (user.id !== userId) throw new Error('用户 ID 与访问令牌不匹配');
 
   return {
     ok: true,
-    ...(user ? { user } : {}),
-    client: typeof payload.client === 'string' ? payload.client : (user?.name ?? 'unknown'),
+    user,
+    client: typeof payload.client === 'string' ? payload.client : user.name,
     ready: {
       db: Boolean(payload.ready.db),
       catalog: Boolean(payload.ready.catalog),

@@ -7,7 +7,7 @@ export async function getCatalogConnection() {
   const { getAppSettings } = await import('../store/settings-repository.ts');
   const { wishopServer } = await getAppSettings();
   const token = wishopServer?.token?.trim();
-  if (!token) return null;
+  if (!wishopServer?.userId || !token) return null;
   return { baseUrl: normalizeWishopServerBaseUrl(wishopServer?.baseUrl), token };
 }
 
@@ -27,7 +27,7 @@ export async function requestCatalog(
 
 async function readCatalog<T>(path: string): Promise<T> {
   const connection = await getCatalogConnection();
-  if (!connection) throw new Error('请先在设置中配置店小七服务端令牌');
+  if (!connection) throw new Error('请先在设置中配置用户 ID 和访问令牌');
   const response = await requestCatalog(connection, path);
   if (response.status === 403) throw new Error('当前账号未开通云端商品权限');
   if (!response.ok) throw new Error(`读取云端商品失败（${response.status}）`);

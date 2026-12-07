@@ -20,15 +20,11 @@ export {
 export { migrateStore } from './store/migrations';
 
 export {
-  addAccount,
   getAccount,
   getAccounts,
   getActiveAccountId,
   getConfig,
-  removeAccount,
   setActiveAccountId,
-  setConfig,
-  updateAccount,
 } from './store/account-repository';
 
 export {

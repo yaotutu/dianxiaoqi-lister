@@ -1,3 +1,4 @@
+import { refreshAfterShopAccountChange } from '../services/shop-binding-service';
 /** 全局设置读取、更新与服务端凭据验证。 */
 import type { AppSettingsPatch, WishopServerConnectionTestInput } from '../../shared/settings';
 import { getWishopListerProfile } from '../services/wishop-account-client';
@@ -11,7 +12,13 @@ export function createSettingsRuntimeHandlers(): RuntimeHandlerMap {
       return getAppSettings();
     },
     async 'settings:update'(args) {
-      return updateAppSettings(args[0] as AppSettingsPatch);
+      const patch = args[0] as AppSettingsPatch;
+      const settings = await updateAppSettings(patch);
+      if (patch.wishopServer) {
+        void chrome.runtime.sendMessage({ type: 'event', event: 'accounts:changed', payload: null }).catch(() => {});
+        void refreshAfterShopAccountChange().catch(() => {});
+      }
+      return settings;
     },
     async 'settings:getWishopProfile'() {
       return getWishopListerProfile((await getAppSettings()).wishopServer);

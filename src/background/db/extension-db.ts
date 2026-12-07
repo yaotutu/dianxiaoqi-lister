@@ -1,4 +1,4 @@
-import type { ShopBackupDestination, ShopBackupTask } from '../../shared/shop-backup';
+import type { ShopScope } from '../../shared/shop-binding';
 import type { ListingSourceSyncRecord } from '../../shared/listing-source';
 import type { ProductCatalogSubmission } from '../../shared/product-catalog';
 import type { ProductAuditRun } from '../../shared/product-audit';
@@ -32,7 +32,7 @@ export interface AccountRecord {
   config: Config;
   createdAt: number;
   updatedAt: number;
-  backupDestination?: ShopBackupDestination;
+  backupDestination?: ShopScope;
 }
 
 export interface OrderRecord {
@@ -109,7 +109,6 @@ export class ExtensionDb extends Dexie {
   productCopyDefaultSettings!: Table<ProductCopyDefaultSettings, string>;
   wxCategoryProductRules!: Table<WxCategoryProductRuleCacheItem, string>;
 
-  shopBackupTasks!: Table<ShopBackupTask, [string, string, string]>;
   listingSourceSync!: Table<ListingSourceSyncRecord, [string, string]>;
   productCatalogOutbox!: Table<ProductCatalogSubmission, string>;
   productAuditRuns!: Table<ProductAuditRun, string>;
@@ -141,6 +140,7 @@ export class ExtensionDb extends Dexie {
     this.version(5).stores({
       shopBackupTasks: '[baseUrl+userId+appId], nextAt',
     });
+    this.version(6).stores({ shopBackupTasks: null });
   }
 }
 

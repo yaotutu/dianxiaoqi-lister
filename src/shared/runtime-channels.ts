@@ -1,3 +1,4 @@
+import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
 import type { ProductCatalogPageResult } from './product-catalog';
 /** 上货工作台的全局 IPC 协议，由 extensionApi 暴露给页面。 */
@@ -48,8 +49,10 @@ import type {
 } from './types';
 
 export interface RuntimeChannels {
-  'accounts:backup': { args: []; result: number };
-  'accounts:restore': { args: []; result: number };
+  'accounts:refresh': { args: []; result: void };
+  'accounts:localShops': { args: []; result: { userId: string; scope: string; shops: { id: string; name: string; appId: string }[] } };
+  'accounts:syncStatus': { args: []; result: ShopSyncStatus };
+  'accounts:importLocal': { args: [scope: string, ids: string[]]; result: LocalShopImportResult };
   'accounts:list': { args: []; result: Account[] };
   'accounts:add': { args: [name: string, config: Config]; result: Account };
   'accounts:remove': { args: [accountId: string]; result: void };

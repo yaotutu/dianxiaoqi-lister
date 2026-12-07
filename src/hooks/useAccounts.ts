@@ -21,6 +21,18 @@ export function useAccounts() {
 
   const accounts = accountsQuery.data ?? EMPTY_ACCOUNTS;
 
+  useEffect(() => extensionApi.accounts.onChanged(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.accounts.list });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.accounts.active });
+  }), [queryClient]);
+
+  useEffect(() => {
+    const refresh = () => { void extensionApi.accounts.refresh().catch(() => {}); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+
   useEffect(() => {
     const persisted = activeAccountQuery.data;
     setActiveAccountIdState(prev => (
@@ -49,9 +61,7 @@ export function useAccounts() {
 
   const addMutation = useMutation({
     mutationFn: ({ name, config }: { name: string; config: Config }) => extensionApi.accounts.add(name, config),
-    onSuccess: (account) => {
-      queryClient.setQueryData<Account[]>(queryKeys.accounts.list, (current = []) => [...current, account]);
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.accounts.list }),
   });
   const removeMutation = useMutation({
     mutationFn: (id: string) => extensionApi.accounts.remove(id),

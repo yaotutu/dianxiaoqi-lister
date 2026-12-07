@@ -74,8 +74,11 @@ export const extensionApi = {
     onChanged: (callback: (event: { accountId: string }) => void) => onRuntimeEvent('productAudit:changed', callback),
   },
   accounts: {
-    backup: (): Promise<number> => invoke('accounts:backup'),
-    restore: (): Promise<number> => invoke('accounts:restore'),
+    refresh: () => invoke('accounts:refresh'),
+    localShops: () => invoke('accounts:localShops'),
+    syncStatus: () => invoke('accounts:syncStatus'),
+    importLocal: (scope: string, ids: string[]) => invoke('accounts:importLocal', scope, ids),
+    onChanged: (callback: () => void) => onRuntimeEvent('accounts:changed', callback),
     list: (): Promise<Account[]> => invoke('accounts:list'),
     add: (name: string, config: Config): Promise<Account> => invoke('accounts:add', name, config),
     remove: (accountId: string): Promise<void> => invoke('accounts:remove', accountId),

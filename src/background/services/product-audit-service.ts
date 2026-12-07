@@ -1,6 +1,6 @@
 import Dexie from 'dexie';
 import type { ProductAuditRun, ProductAuditRunItem } from '../../shared/product-audit.ts';
-import type { ProductCopyPublicationAction } from '../../shared/types.ts';
+import type { DraftProduct, ProductAuditTaskResult, ProductCopyPublicationAction } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
 import { saveProductCopyPublication } from '../store/product-copy-created-product-repository.ts';
 import { getListingClient } from '../wxshop/client-registry.ts';
@@ -8,6 +8,8 @@ import { ProductAuditSubmissionError, runPublicationAction } from '../wxshop/lis
 import { runProductAuditCycle } from '../modules/product-audit-cycle.ts';
 import { decideProductAuditFailure } from '../modules/product-audit-failure-policy.ts';
 import { DEFAULT_PRODUCT_AUDIT_FAILURE_RULES } from '../store/core.ts';
+import { streamDraftProducts } from '../modules/fetch-draft-products.ts';
+import { deleteStoreFailedDraft } from './failed-draft-cleanup.ts';
 import { recordPublishingChange } from './product-copy-publishing-records.ts';
 
 /** 单条入口与批量任务共用店铺写锁，避免两个页面同时向同一店铺提交。 */
@@ -126,18 +128,18 @@ export async function listAuditRuns(accountId: string): Promise<ProductAuditRun[
 }
 
 function asInterrupted(run: ProductAuditRun): ProductAuditRun {
-  const { pendingProductId, ...rest } = run;
+  const { pendingProductId, pendingOperation, ...rest } = run;
   return {
     ...rest, state: 'interrupted',
-    message: pendingProductId ? '后台执行中断，请先查询待确认商品的状态' : '后台执行中断',
+    message: pendingProductId ? '后台执行中断，请核对待确认商品的状态' : '后台执行中断',
     items: pendingProductId
-      ? [...run.items, { productId: pendingProductId, outcome: 'unconfirmed' }]
+      ? [...run.items, { productId: pendingProductId, operation: pendingOperation, outcome: 'unconfirmed' }]
       : run.items,
   };
 }
 
 /** 一次点击启动店铺级手动提审，候选商品由后台从微信草稿中读取。 */
-export async function startAuditRun(accountId: string) {
+export async function startAuditRun(accountId: string, deleteFailedDrafts = false) {
   const run: ProductAuditRun = {
     id: crypto.randomUUID(), accountId, state: 'running', startedAt: Date.now(), items: [], total: 0,
   };
@@ -150,7 +152,7 @@ export async function startAuditRun(accountId: string) {
     active.delete(accountId);
     throw error;
   }
-  void runShopAudit(run, controller.signal).catch(() => {
+  void runShopAudit(run, controller.signal, deleteFailedDrafts).catch(() => {
     // 保存失败时，执行记录仍能显示上次持久化的结果和中断状态。
   }).finally(() => {
     active.delete(accountId);
@@ -159,10 +161,53 @@ export async function startAuditRun(accountId: string) {
   return run.id;
 }
 
-async function runShopAudit(run: ProductAuditRun, signal: AbortSignal): Promise<void> {
+/** 先读完候选页再删除，防止删除改变分页集合造成漏扫。 */
+async function cleanFailedDrafts(
+  run: ProductAuditRun,
+  api: Awaited<ReturnType<typeof getListingClient>>,
+  signal: AbortSignal,
+) {
+  const result: ProductAuditTaskResult = { scanned: 0, submitted: 0, kept: 0, deleted: 0, errors: 0, skipped: 0, stopped: false };
+  const candidates: Array<Pick<DraftProduct, 'productId' | 'title'>> = [];
+  const remainingDrafts: DraftProduct[] = [];
+  for await (const product of streamDraftProducts(api, signal, (productId, error) => {
+    result.errors++;
+    run.items.push({ productId, operation: 'delete', outcome: 'failed', timestamp: Date.now(), message: auditErrorMessage(error) });
+  })) {
+    result.scanned++;
+    if (product.status === 0 && product.editStatus === 8) candidates.push(product);
+    else remainingDrafts.push(product);
+  }
+  for (const { productId, title } of candidates) {
+    if (signal.aborted) break;
+    run.pendingProductId = productId;
+    run.pendingOperation = 'delete';
+    await saveRun(run);
+    const { outcome, message } = await deleteStoreFailedDraft(api, run.accountId, productId, signal);
+    if (outcome === 'deleted') result.deleted++;
+    else if (outcome === 'skipped') result.skipped++;
+    else result.errors++;
+    delete run.pendingProductId;
+    delete run.pendingOperation;
+    run.items.push({ productId, productTitle: title, operation: 'delete', timestamp: Date.now(), outcome, message });
+    run.result = result;
+    await saveRun(run);
+  }
+  return { result, remainingDrafts };
+}
+
+async function runShopAudit(run: ProductAuditRun, signal: AbortSignal, deleteFailedDrafts: boolean): Promise<void> {
   const accountId = run.accountId;
   try {
     const api = await getListingClient(accountId, 'productAudit');
+    const cleanup = deleteFailedDrafts ? await cleanFailedDrafts(run, api, signal) : undefined;
+    if (cleanup) run.result = cleanup.result;
+    if (signal.aborted) {
+      run.state = 'stopped';
+      run.message = '用户手动停止';
+      await saveRun(run);
+      return;
+    }
     const { quota } = await api.getAuditQuota();
     if (!Number.isSafeInteger(quota) || quota < 0) throw new Error('微信返回的提审额度无效');
     if (quota === 0) {
@@ -177,7 +222,7 @@ async function runShopAudit(run: ProductAuditRun, signal: AbortSignal): Promise<
     let lastSubmitAt = 0;
     // Manager 单店任务按三秒间隔提交，继续沿用 lister 已有的状态检查和发布回写。
     run.result = await runProductAuditCycle({
-      api, signal,
+      api, signal, products: cleanup?.remainingDrafts,
       shouldStop: () => remaining <= 0,
       config: { submitUnauditedDrafts: true, submitLimit: quota },
       onReadError: (productId, error) => {
@@ -229,6 +274,12 @@ async function runShopAudit(run: ProductAuditRun, signal: AbortSignal): Promise<
         return action;
       },
     });
+    if (cleanup) {
+      run.result.scanned = cleanup.result.scanned;
+      run.result.deleted = cleanup.result.deleted;
+      run.result.skipped += cleanup.result.skipped;
+      run.result.errors += cleanup.result.errors;
+    }
     run.state = run.result.stopped ? 'stopped' : 'completed';
     run.message ??= run.result.reason ?? (run.result.submitted === 0 && !run.items.length ? '没有找到可提审的草稿' : undefined);
     await saveRun(run);

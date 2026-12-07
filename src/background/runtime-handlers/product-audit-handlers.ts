@@ -17,8 +17,8 @@ export function createProductAuditRuntimeHandlers(): RuntimeHandlerMap {
     async 'productAudit:runs'([accountId]) {
       return listAuditRuns(await requireAuditAccount(accountId));
     },
-    async 'productAudit:runManual'([accountId]) {
-      return startAuditRun(await requireAuditAccount(accountId));
+    async 'productAudit:runManual'([accountId, deleteFailedDrafts]) {
+      return startAuditRun(await requireAuditAccount(accountId), deleteFailedDrafts === true);
     },
     async 'productAudit:stop'([accountId, runId]) {
       if (typeof runId !== 'string' || !runId) throw new Error('缺少提审任务 ID');

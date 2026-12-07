@@ -69,7 +69,7 @@ export const extensionApi = {
     check: (accountId: string, runId: string, productId: string) => invoke('productAudit:check', accountId, runId, productId),
     quota: (accountId: string) => invoke('productAudit:quota', accountId),
     runs: (accountId: string) => invoke('productAudit:runs', accountId),
-    start: (accountId: string) => invoke('productAudit:runManual', accountId),
+    start: (accountId: string, deleteFailedDrafts: boolean) => invoke('productAudit:runManual', accountId, deleteFailedDrafts),
     stop: (accountId: string, runId: string) => invoke('productAudit:stop', accountId, runId),
     onChanged: (callback: (event: { accountId: string }) => void) => onRuntimeEvent('productAudit:changed', callback),
   },

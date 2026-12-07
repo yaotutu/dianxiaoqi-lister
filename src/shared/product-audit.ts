@@ -4,7 +4,8 @@ export interface ProductAuditRunItem {
   productId: string;
   productTitle?: string;
   timestamp?: number;
-  outcome: 'submitted' | 'skipped' | 'failed' | 'unconfirmed';
+  operation?: 'delete';
+  outcome: 'deleted' | 'submitted' | 'skipped' | 'failed' | 'unconfirmed';
   publication?: ProductCopyPublication;
   message?: string;
 }
@@ -15,6 +16,7 @@ export interface ProductAuditRun {
   state: 'running' | 'completed' | 'stopped' | 'failed' | 'interrupted';
   startedAt: number;
   pendingProductId?: string;
+  pendingOperation?: 'delete';
   total: number;
   result?: ProductAuditTaskResult;
   message?: string;

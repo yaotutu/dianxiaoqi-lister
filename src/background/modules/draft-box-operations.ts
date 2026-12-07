@@ -23,8 +23,9 @@ function errorText(error: unknown): string {
 
 /** 每条删除前重新读取微信数据，只有仍可清理的草稿才发出删除请求。 */
 export async function deleteFailedDraft(
-  api: Pick<WxShopListingClient, 'isDeletableFailedDraft' | 'deleteProduct'>, productId: string,
+  api: Pick<WxShopListingClient, 'isDeletableFailedDraft' | 'deleteProduct'>, productId: string, signal?: AbortSignal,
 ): Promise<DraftBoxDeleteItem> {
+  if (signal?.aborted) return { productId, outcome: 'skipped', message: '任务已停止' };
   try {
     if (!(await api.isDeletableFailedDraft(productId))) {
       return { productId, outcome: 'skipped', message: '草稿状态已变化或存在正式商品' };
@@ -32,6 +33,7 @@ export async function deleteFailedDraft(
   } catch (error) {
     return { productId, outcome: 'failed', message: errorText(error) };
   }
+  if (signal?.aborted) return { productId, outcome: 'skipped', message: '任务已停止' };
   try {
     const result = await api.deleteProduct(productId);
     if (result?.errcode === 0) return { productId, outcome: 'deleted' };

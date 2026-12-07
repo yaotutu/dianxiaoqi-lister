@@ -67,7 +67,7 @@ export interface RuntimeChannels {
   'productAudit:check': { args: [accountId: string, runId: string, productId: string]; result: void };
   'productAudit:quota': { args: [accountId: string]; result: import('./types').QuotaResult };
   'productAudit:runs': { args: [accountId: string]; result: ProductAuditRun[] };
-  'productAudit:runManual': { args: [accountId: string]; result: string };
+  'productAudit:runManual': { args: [accountId: string, deleteFailedDrafts?: boolean]; result: string };
   'productAudit:stop': { args: [accountId: string, runId: string]; result: void };
   'productCopy:publication': { args: [accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction]; result: ProductCopyPublication };
   'productCopy:getBatch': { args: []; result: import('./types.ts').ProductCopyBatch };

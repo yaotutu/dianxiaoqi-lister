@@ -42,3 +42,15 @@ test('有正式商品版本、草稿丢失或草稿已更新时不允许删除',
   assert.equal(isFailedDraftDeletionCandidate(undefined, { status: 0, edit_status: 2 }), false);
   assert.equal(isFailedDraftDeletionCandidate(undefined, failedDraft), true);
 });
+
+test('删除状态复核期间停止任务时不向微信发送删除请求', async () => {
+  const controller = new AbortController();
+  const result = await deleteFailedDraft({
+    isDeletableFailedDraft: async () => {
+      controller.abort();
+      return true;
+    },
+    deleteProduct: async () => assert.fail('停止后不应发出删除请求'),
+  }, '123', controller.signal);
+  assert.equal(result.outcome, 'skipped');
+});

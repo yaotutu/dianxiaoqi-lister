@@ -6,6 +6,7 @@ export interface RunProductAuditCycleInput {
   api: Pick<WxShopListingClient, 'getDraftProducts' | 'getProductDetail'>;
   config: ProductAuditTaskConfig;
   signal?: AbortSignal;
+  products?: Iterable<DraftProduct>;
   submitDraft: (product: DraftProduct) => Promise<'success' | 'stopTask' | 'keepDraft' | 'skipped'>;
   shouldStop?: () => boolean;
   onReadError?: (productId: string, error: unknown) => void;
@@ -27,10 +28,11 @@ export async function runProductAuditCycle(input: RunProductAuditCycleInput): Pr
   if (!config.submitUnauditedDrafts || config.submitLimit <= 0) return result;
 
   // 沿用 Manager 的流式单店循环，由 lister 的提交适配器保证 SKU 对账和线上状态门禁。
-  for await (const product of streamDraftProducts(api, signal, (productId, error) => {
+  const products = input.products ?? streamDraftProducts(api, signal, (productId, error) => {
     result.errors++;
     onReadError?.(productId, error);
-  })) {
+  });
+  for await (const product of products) {
     if (signal?.aborted) break;
     result.scanned++;
 

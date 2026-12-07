@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Divider, Select, Space, Tag, Tooltip } from 'antd';
-import { ExclamationCircleOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
+import { Alert, Button, Checkbox, Divider, Popover, Select, Space, Tag, Tooltip } from 'antd';
+import { ExclamationCircleOutlined, PlayCircleOutlined, QuestionCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type { Account } from '../../shared/types';
@@ -28,6 +28,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
   onShopChange: (id: string) => void;
 }) {
   const client = useQueryClient();
+  const [deleteFailedDrafts, setDeleteFailedDrafts] = useState(false);
   const runsKey = queryKeys.productAudit.runs(accountId);
   const quotaKey = queryKeys.productAudit.quota(accountId);
   const runs = useQuery({
@@ -46,7 +47,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
   }, [accountId, client, latest?.id, latest?.state]);
 
   const start = useMutation({
-    mutationFn: () => audit.start(accountId),
+    mutationFn: () => audit.start(accountId, deleteFailedDrafts),
     onSuccess: () => client.invalidateQueries({ queryKey: runsKey }),
   });
   const stop = useMutation({ mutationFn: (runId: string) => audit.stop(accountId, runId) });
@@ -77,9 +78,10 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
             <div style={{ color: '#bbb', fontSize: 11, textAlign: 'center' }}>最新</div>
             {logs.map(({ run, log }, index) => {
               const showDivider = index > 0 && run.id !== logs[index - 1]?.run.id;
-              const isSuccess = log.outcome === 'submitted';
+              const isSuccess = log.outcome === 'submitted' || log.outcome === 'deleted';
               const kept = log.outcome === 'failed';
-              const actionLabel = log.outcome === 'skipped' ? '跳过' : log.outcome === 'unconfirmed' ? '待确认' : kept ? '保留' : '提审';
+              const deletion = log.operation === 'delete';
+              const actionLabel = log.outcome === 'deleted' ? '已删除' : deletion && kept ? '清理失败' : log.outcome === 'skipped' ? '跳过' : log.outcome === 'unconfirmed' ? '待确认' : kept ? '保留' : '提审';
               return (
                 <Fragment key={`${run.id}:${log.productId}`}>
                   {showDivider && <Divider style={{ margin: '4px 0' }} />}
@@ -98,8 +100,8 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
                       <span style={{ color: '#bbb', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {new Date(log.timestamp ?? run.startedAt).toLocaleTimeString('zh-CN')}
                       </span>
-                      <Button type="link" size="small" disabled={run.state === 'running' || check.isPending}
-                        onClick={() => check.mutate({ runId: run.id, productId: log.productId })}>查审</Button>
+                      {!deletion && <Button type="link" size="small" disabled={run.state === 'running' || check.isPending}
+                        onClick={() => check.mutate({ runId: run.id, productId: log.productId })}>查审</Button>}
                     </div>
                     {(log.message || log.publication?.auditRemark) && (
                       <div style={{ color: '#cf1322', fontSize: 12, marginTop: 4, lineHeight: 1.6, wordBreak: 'break-all' }}>
@@ -122,10 +124,24 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Select aria-label="店铺" value={accountId} onChange={onShopChange} style={{ width: 160 }}
             options={accounts.map(account => ({ label: account.name, value: account.id }))} />
-          <Space>
+          <Space wrap>
+            <Space size={4}>
+              <Checkbox checked={deleteFailedDrafts} disabled={start.isPending || Boolean(activeRun)}
+                onChange={event => setDeleteFailedDrafts(event.target.checked)}>
+                删除状态 8 的草稿
+              </Checkbox>
+              <Popover trigger="click" title="状态 8 是什么意思？" content={
+                <div style={{ maxWidth: 300 }}>
+                  商品曾经提交审核但未通过。原草稿需要修改后才能重新上架，直接重复提审没有意义。
+                  勾选后，本次任务会先清理仍为状态 8 的失效草稿。
+                </div>
+              }>
+                <Button type="text" size="small" aria-label="查看状态 8 说明" icon={<QuestionCircleOutlined />} />
+              </Popover>
+            </Space>
             <Tooltip title={quota.error?.message ?? quotaTagText}><Tag color={quotaTagColor}>{quotaTagText}</Tag></Tooltip>
             <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => start.mutate()}
-              loading={start.isPending || Boolean(activeRun)} disabled={runs.isPending || quota.data?.quota === 0}>
+              loading={start.isPending || Boolean(activeRun)} disabled={runs.isPending || (quota.data?.quota === 0 && !deleteFailedDrafts)}>
               开始提审
             </Button>
             {activeRun && <Button danger icon={<StopOutlined />} loading={stop.isPending} onClick={() => stop.mutate(activeRun.id)}>停止</Button>}
@@ -134,7 +150,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
         {error && <Alert style={{ marginTop: 10 }} type="error" title={error.message} />}
         {activeRun && (
           <Alert style={{ marginTop: 10 }} type="info" showIcon icon={<ExclamationCircleOutlined />}
-            title={`正在提审，已成功提交 ${displayedSubmittedCount} 个草稿`} />
+            title={`任务执行中，已提审 ${displayedSubmittedCount} 个，已清理 ${activeRun.result?.deleted ?? 0} 个`} />
         )}
         {latest && !activeRun && (result || latest.message) && (
           <Alert style={{ marginTop: 10 }} type={latest.state === 'failed' ? 'error' : latest.state === 'completed' ? 'success' : 'warning'} showIcon
@@ -142,6 +158,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
               {result && <>
                 <span>扫描 {result.scanned}</span>
                 {result.submitted > 0 && <Tag color="success">提审成功 {result.submitted}</Tag>}
+                {result.deleted > 0 && <Tag color="success">已删除 {result.deleted}</Tag>}
                 {result.kept > 0 && <Tag color="orange">保留草稿 {result.kept}</Tag>}
                 {result.skipped > 0 && <Tag>跳过 {result.skipped}</Tag>}
                 {result.errors > 0 && <Tag color="error">错误 {result.errors}</Tag>}

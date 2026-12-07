@@ -1,6 +1,6 @@
 import Dexie from 'dexie';
 import type { ProductAuditRun, ProductAuditRunItem } from '../../shared/product-audit.ts';
-import type { DraftProduct, ProductAuditTaskResult, ProductCopyPublicationAction } from '../../shared/types.ts';
+import type { DraftProduct, ProductCopyPublicationAction } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
 import { saveProductCopyPublication } from '../store/product-copy-created-product-repository.ts';
 import { getListingClient } from '../wxshop/client-registry.ts';
@@ -8,7 +8,6 @@ import { ProductAuditSubmissionError, runPublicationAction } from '../wxshop/lis
 import { runProductAuditCycle } from '../modules/product-audit-cycle.ts';
 import { decideProductAuditFailure } from '../modules/product-audit-failure-policy.ts';
 import { DEFAULT_PRODUCT_AUDIT_FAILURE_RULES } from '../store/core.ts';
-import { streamDraftProducts } from '../modules/fetch-draft-products.ts';
 import { deleteStoreFailedDraft } from './failed-draft-cleanup.ts';
 import { recordPublishingChange } from './product-copy-publishing-records.ts';
 
@@ -98,21 +97,34 @@ export async function runSingleAuditPublication(accountId: string, productId: st
   return withProductStoreWriteLock(accountId, () => auditPublication(accountId, productId, action));
 }
 
-/** 用户在执行记录行中查询时，把微信状态写回该条记录。 */
+/** 回写提审记录的最新状态，并单独保存本次查审的结果。 */
 export async function checkAuditRunItem(accountId: string, runId: string, productId: string): Promise<void> {
   const run = await extensionDb.productAuditRuns.get(runId);
   if (!run || run.accountId !== accountId || active.get(accountId)?.runId === runId) throw new Error('请在本次提审结束后查询');
   if (run.state === 'running') await saveRun(asInterrupted(run));
   const current = await extensionDb.productAuditRuns.get(runId);
   if (!current?.items.some(item => item.productId === productId)) throw new Error('未找到该商品的提审记录');
-  const publication = await auditPublication(accountId, productId, 'check');
-  const table = extensionDb.productAuditRuns;
-  await extensionDb.transaction('rw', table, async () => {
-    const latest = await table.get(runId);
-    if (!latest) return;
-    await table.update(runId, { items: latest.items.map(item => item.productId === productId ? { ...item, publication } : item) });
-  });
-  notify(accountId);
+  const appendCheck = async (item: ProductAuditRunItem) => {
+    const table = extensionDb.productAuditRuns;
+    await extensionDb.transaction('rw', table, async () => {
+      const latest = await table.get(runId);
+      if (!latest) return;
+      const { publication } = item;
+      const items = publication ? latest.items.map(previous =>
+        previous.productId === productId && !previous.operation ? { ...previous, publication } : previous,
+      ) : latest.items;
+      await table.update(runId, { items: [...items, { ...item, productId, operation: 'check', timestamp: Date.now() }] });
+    });
+    notify(accountId);
+  };
+  let publication;
+  try {
+    publication = await auditPublication(accountId, productId, 'check');
+  } catch (error) {
+    await appendCheck({ outcome: 'failed', message: auditErrorMessage(error) });
+    throw error;
+  }
+  await appendCheck({ outcome: 'recorded', publication });
 }
 
 async function saveRun(run: ProductAuditRun): Promise<void> {
@@ -127,13 +139,20 @@ export async function listAuditRuns(accountId: string): Promise<ProductAuditRun[
   return rows.map(run => run.state === 'running' && active.get(accountId)?.runId !== run.id ? asInterrupted(run) : run);
 }
 
+/** 每个操作完成后立即落盘，再通知执行记录刷新。 */
+async function logRunItem(run: ProductAuditRun, item: ProductAuditRunItem): Promise<void> {
+  run.items.push({ timestamp: Date.now(), ...item });
+  await saveRun(run);
+}
+
 function asInterrupted(run: ProductAuditRun): ProductAuditRun {
-  const { pendingProductId, pendingOperation, ...rest } = run;
+  const { pendingProductId, pendingProductTitle, pendingEditStatus, pendingOperation, pendingStartedAt, ...rest } = run;
   return {
     ...rest, state: 'interrupted',
     message: pendingProductId ? '后台执行中断，请核对待确认商品的状态' : '后台执行中断',
     items: pendingProductId
-      ? [...run.items, { productId: pendingProductId, operation: pendingOperation, outcome: 'unconfirmed' }]
+      ? [...run.items, { productId: pendingProductId, productTitle: pendingProductTitle, editStatus: pendingEditStatus,
+        operation: pendingOperation, timestamp: pendingStartedAt, outcome: 'unconfirmed', message: '后台执行中断，结果待确认' }]
       : run.items,
   };
 }
@@ -147,7 +166,7 @@ export async function startAuditRun(accountId: string, deleteFailedDrafts = fals
   try {
     const stale = await extensionDb.productAuditRuns.where('state').equals('running').filter(row => row.accountId === accountId).toArray();
     await extensionDb.productAuditRuns.bulkPut(stale.map(asInterrupted));
-    await saveRun(run);
+    await logRunItem(run, { operation: 'task', outcome: 'recorded', message: '开始商品提审任务' });
   } catch (error) {
     active.delete(accountId);
     throw error;
@@ -161,81 +180,84 @@ export async function startAuditRun(accountId: string, deleteFailedDrafts = fals
   return run.id;
 }
 
-/** 先读完候选页再删除，防止删除改变分页集合造成漏扫。 */
-async function cleanFailedDrafts(
+/** 遇到状态 8 的草稿立即复核、删除，并记录这一次操作。 */
+async function deleteAuditDraft(
   run: ProductAuditRun,
   api: Awaited<ReturnType<typeof getListingClient>>,
+  { productId, title, editStatus }: DraftProduct,
   signal: AbortSignal,
 ) {
-  const result: ProductAuditTaskResult = { scanned: 0, submitted: 0, kept: 0, deleted: 0, errors: 0, skipped: 0, stopped: false };
-  const candidates: Array<Pick<DraftProduct, 'productId' | 'title'>> = [];
-  const remainingDrafts: DraftProduct[] = [];
-  for await (const product of streamDraftProducts(api, signal, (productId, error) => {
-    result.errors++;
-    run.items.push({ productId, operation: 'delete', outcome: 'failed', timestamp: Date.now(), message: auditErrorMessage(error) });
-  })) {
-    result.scanned++;
-    if (product.status === 0 && product.editStatus === 8) candidates.push(product);
-    else remainingDrafts.push(product);
-  }
-  for (const { productId, title } of candidates) {
-    if (signal.aborted) break;
-    run.pendingProductId = productId;
-    run.pendingOperation = 'delete';
-    await saveRun(run);
-    const { outcome, message } = await deleteStoreFailedDraft(api, run.accountId, productId, signal);
-    if (outcome === 'deleted') result.deleted++;
-    else if (outcome === 'skipped') result.skipped++;
-    else result.errors++;
-    delete run.pendingProductId;
-    delete run.pendingOperation;
-    run.items.push({ productId, productTitle: title, operation: 'delete', timestamp: Date.now(), outcome, message });
-    run.result = result;
-    await saveRun(run);
-  }
-  return { result, remainingDrafts };
+  run.pendingProductId = productId;
+  run.pendingProductTitle = title;
+  run.pendingEditStatus = editStatus;
+  run.pendingOperation = 'delete';
+  run.pendingStartedAt = Date.now();
+  await saveRun(run);
+  const { outcome, message } = await deleteStoreFailedDraft(api, run.accountId, productId, signal);
+  delete run.pendingProductId;
+  delete run.pendingProductTitle;
+  delete run.pendingEditStatus;
+  delete run.pendingOperation;
+  delete run.pendingStartedAt;
+  await logRunItem(run, { productId, productTitle: title, editStatus, operation: 'delete', outcome,
+    message: outcome === 'deleted' ? message ?? '微信已确认删除' : message });
+  return outcome;
 }
 
 async function runShopAudit(run: ProductAuditRun, signal: AbortSignal, deleteFailedDrafts: boolean): Promise<void> {
   const accountId = run.accountId;
   try {
     const api = await getListingClient(accountId, 'productAudit');
-    const cleanup = deleteFailedDrafts ? await cleanFailedDrafts(run, api, signal) : undefined;
-    if (cleanup) run.result = cleanup.result;
     if (signal.aborted) {
       run.state = 'stopped';
       run.message = '用户手动停止';
-      await saveRun(run);
+      await logRunItem(run, { operation: 'task', outcome: 'recorded', message: run.message });
       return;
     }
     const { quota } = await api.getAuditQuota();
     if (!Number.isSafeInteger(quota) || quota < 0) throw new Error('微信返回的提审额度无效');
-    if (quota === 0) {
+    await logRunItem(run, { operation: 'quota', outcome: 'recorded', message: `微信返回剩余提审配额 ${quota}` });
+    if (quota === 0 && !deleteFailedDrafts) {
       run.state = 'stopped';
       run.message = '今日提审配额已用完';
-      await saveRun(run);
+      await logRunItem(run, { operation: 'task', outcome: 'recorded', message: run.message });
       return;
     }
 
     run.total = quota;
     let remaining = quota;
     let lastSubmitAt = 0;
+    await logRunItem(run, { operation: 'scan', outcome: 'recorded',
+      message: deleteFailedDrafts ? '按草稿顺序执行，遇到状态 8 就清理' : '开始扫描待提审草稿' });
     // Manager 单店任务按三秒间隔提交，继续沿用 lister 已有的状态检查和发布回写。
     run.result = await runProductAuditCycle({
-      api, signal, products: cleanup?.remainingDrafts,
+      api, signal,
+      deleteFailedDraft: deleteFailedDrafts ? product => deleteAuditDraft(run, api, product, signal) : undefined,
       shouldStop: () => remaining <= 0,
       config: { submitUnauditedDrafts: true, submitLimit: quota },
-      onReadError: (productId, error) => {
-        run.items.push({ productId, timestamp: Date.now(), outcome: 'failed', message: auditErrorMessage(error) });
-      },
+      onReadError: (productId, error) => logRunItem(run, {
+        productId, operation: 'scan', outcome: 'failed', message: auditErrorMessage(error),
+      }),
+      onSkip: (product, reason) => logRunItem(run, {
+        productId: product.productId, productTitle: product.title, editStatus: product.editStatus, outcome: 'skipped',
+        message: reason === 'quota' ? '本次提审配额已用完，保留草稿'
+          : product.editStatus === 8 && !deleteFailedDrafts ? '已拒绝的草稿无法直接重提，未勾选清理'
+          : `草稿状态不符合提审条件（商品状态 ${product.status}）`,
+      }),
       submitDraft: async product => {
-        const { productId, title: productTitle } = product;
+        const { productId, title: productTitle, editStatus } = product;
         if (signal.aborted || remaining <= 0) return 'stopTask';
         const waitMs = Math.max(0, 3_000 - (Date.now() - lastSubmitAt));
         if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-        if (signal.aborted) return 'stopTask';
+        if (signal.aborted) {
+          await logRunItem(run, { productId, productTitle, editStatus, outcome: 'skipped', message: '任务已停止' });
+          return 'stopTask';
+        }
 
         run.pendingProductId = productId;
+        run.pendingProductTitle = productTitle;
+        run.pendingEditStatus = editStatus;
+        run.pendingStartedAt = Date.now();
         await saveRun(run);
         let attempted = false;
         let item: ProductAuditRunItem;
@@ -248,10 +270,15 @@ async function runShopAudit(run: ProductAuditRun, signal: AbortSignal, deleteFai
             remaining--;
           });
           action = attempted ? 'success' : 'skipped';
-          item = { productId, outcome: attempted ? 'submitted' : 'skipped', publication };
+          item = { productId, outcome: attempted ? 'submitted' : 'skipped', publication,
+            message: attempted ? '已向微信提交审核' : '复核时发现草稿已不需要提交' };
         } catch (error) {
           if (signal.aborted && !attempted) {
             delete run.pendingProductId;
+            delete run.pendingProductTitle;
+            delete run.pendingEditStatus;
+            delete run.pendingStartedAt;
+            await logRunItem(run, { productId, productTitle, editStatus, outcome: 'skipped', message: '任务已停止' });
             return 'stopTask';
           }
           const decision = error instanceof ProductAuditSubmissionError
@@ -265,28 +292,25 @@ async function runShopAudit(run: ProductAuditRun, signal: AbortSignal, deleteFai
           item = { productId, outcome: uncertain ? 'unconfirmed' : 'failed', message: auditErrorMessage(error) };
         }
         delete run.pendingProductId;
-        run.items.push({ ...item, productTitle, timestamp: Date.now() });
+        delete run.pendingProductTitle;
+        delete run.pendingEditStatus;
+        delete run.pendingStartedAt;
         if (remaining === 0 && action !== 'stopTask') {
           run.message = '本次提审已达到可用额度';
-          if (action !== 'success') action = 'stopTask';
+          if (action !== 'success' && !deleteFailedDrafts) action = 'stopTask';
         }
-        await saveRun(run);
+        await logRunItem(run, { ...item, productTitle, editStatus });
         return action;
       },
     });
-    if (cleanup) {
-      run.result.scanned = cleanup.result.scanned;
-      run.result.deleted = cleanup.result.deleted;
-      run.result.skipped += cleanup.result.skipped;
-      run.result.errors += cleanup.result.errors;
-    }
     run.state = run.result.stopped ? 'stopped' : 'completed';
-    run.message ??= run.result.reason ?? (run.result.submitted === 0 && !run.items.length ? '没有找到可提审的草稿' : undefined);
-    await saveRun(run);
+    if (signal.aborted) run.message = '用户手动停止';
+    run.message ??= run.result.reason ?? (run.result.submitted === 0 && !run.items.some(item => item.productId) ? '没有找到可提审的草稿' : undefined);
+    await logRunItem(run, { operation: 'task', outcome: 'recorded', message: run.message ?? '提审任务已完成' });
   } catch (error) {
     run.state = 'failed';
     run.message = auditErrorMessage(error);
-    await saveRun(run);
+    await logRunItem(run, { operation: 'task', outcome: 'failed', message: run.message });
   }
 }
 

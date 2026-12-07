@@ -1,13 +1,53 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Divider, Popover, Select, Space, Tag, Tooltip } from 'antd';
+import { Alert, Button, Checkbox, Collapse, Popover, Select, Space, Tag, Tooltip } from 'antd';
 import { ExclamationCircleOutlined, PlayCircleOutlined, QuestionCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
+import type { ProductAuditRun, ProductAuditRunItem } from '../../shared/product-audit';
 import type { Account } from '../../shared/types';
 import { publicationLabels } from '../product-copy/ManualPublication';
 
 const audit = extensionApi.productAudit;
+
+function actionLabel(log: ProductAuditRunItem): string {
+  if (log.operation === 'delete') {
+    const labels = { running: '删除中', deleted: '已删除', failed: '删除失败', skipped: '删除跳过', unconfirmed: '删除待确认' };
+    return labels[log.outcome as keyof typeof labels] ?? '删除草稿';
+  }
+  if (log.operation === 'task') return '任务';
+  if (log.operation === 'scan') return log.outcome === 'failed' ? '读取失败' : '草稿扫描';
+  if (log.operation === 'quota') return '查询额度';
+  if (log.operation === 'check') return log.outcome === 'failed' ? '查审失败' : '查询审核';
+  const labels = { running: '提审中', submitted: '已提审', skipped: '提审跳过', failed: '提审失败', unconfirmed: '提审待确认' };
+  return labels[log.outcome as keyof typeof labels] ?? '提审';
+}
+
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+type AuditLogRow = { key: number; timestamp: number; log: ProductAuditRunItem };
+
+/** 按实际发生日期分组。批次内沿用后台的追加顺序。 */
+function groupExecutionLogs(runs: ProductAuditRun[]) {
+  const days = new Map<string, Map<string, { run: ProductAuditRun; rows: AuditLogRow[] }>>();
+  for (const run of runs) {
+    const rows = [...run.items];
+    if (run.state === 'running' && run.pendingProductId) rows.push({
+      productId: run.pendingProductId, productTitle: run.pendingProductTitle, editStatus: run.pendingEditStatus,
+      operation: run.pendingOperation, outcome: 'running', timestamp: run.pendingStartedAt,
+    });
+    rows.forEach((log, key) => {
+      const timestamp = log.timestamp ?? run.startedAt;
+      const day = dayFormat.format(timestamp);
+      const batches = days.get(day) ?? new Map();
+      const batch = batches.get(run.id) ?? { run, rows: [] };
+      batch.rows.push({ key, timestamp, log });
+      batches.set(run.id, batch);
+      days.set(day, batches);
+    });
+  }
+  return [...days].sort(([left], [right]) => right.localeCompare(left));
+}
 
 /** Manager 的单账号提审视图使用父级账号。Lister 在同一处工具栏提供店铺选择。 */
 export default function ProductAuditPage({ accounts }: { accounts: Account[] }) {
@@ -29,6 +69,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
 }) {
   const client = useQueryClient();
   const [deleteFailedDrafts, setDeleteFailedDrafts] = useState(false);
+  const [openedDays, setOpenedDays] = useState<Record<string, boolean>>({});
   const runsKey = queryKeys.productAudit.runs(accountId);
   const quotaKey = queryKeys.productAudit.quota(accountId);
   const runs = useQuery({
@@ -57,12 +98,13 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
   });
   const error = start.error ?? stop.error ?? check.error ?? runs.error;
   const result = latest?.result;
-  const logs = (runs.data ?? []).flatMap(run => [...run.items].reverse().map(log => ({ run, log })));
+  const logDays = groupExecutionLogs(runs.data ?? []);
+  const today = dayFormat.format(Date.now());
   const displayedSubmittedCount = activeRun?.items.filter(item => item.outcome === 'submitted').length ?? 0;
+  const displayedDeletedCount = activeRun?.items.filter(item => item.outcome === 'deleted').length ?? 0;
   const quotaTagText = quota.data ? `剩余配额 ${quota.data.quota}/${quota.data.total}` : '尚未获取提审配额';
   const quotaTagColor = quota.data ? (quota.data.quota > 0 ? 'green' : 'red') : 'default';
 
-  // 沿用 Manager 的执行日志布局：最新在上，批次间分隔，失败原因写在对应条目下。
   const renderExecutionLogs = () => (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexShrink: 0 }}>
@@ -71,48 +113,63 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
           onClick={() => { void runs.refetch(); void quota.refetch(); }} />
       </div>
       <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-        {logs.length === 0 ? (
+        {logDays.length === 0 ? (
           <div style={{ color: '#999', textAlign: 'center', padding: 32 }}>暂无记录</div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ color: '#bbb', fontSize: 11, textAlign: 'center' }}>最新</div>
-            {logs.map(({ run, log }, index) => {
-              const showDivider = index > 0 && run.id !== logs[index - 1]?.run.id;
-              const isSuccess = log.outcome === 'submitted' || log.outcome === 'deleted';
-              const kept = log.outcome === 'failed';
-              const deletion = log.operation === 'delete';
-              const actionLabel = log.outcome === 'deleted' ? '已删除' : deletion && kept ? '清理失败' : log.outcome === 'skipped' ? '跳过' : log.outcome === 'unconfirmed' ? '待确认' : kept ? '保留' : '提审';
-              return (
-                <Fragment key={`${run.id}:${log.productId}`}>
-                  {showDivider && <Divider style={{ margin: '4px 0' }} />}
-                  <div style={{
-                    padding: '8px 12px',
-                    borderRadius: 6,
-                    background: isSuccess ? '#f6ffed' : kept ? '#fff7e6' : '#fff2f0',
-                    borderLeft: `3px solid ${isSuccess ? '#b7eb8f' : kept ? '#ffd591' : '#ffccc7'}`,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: kept ? '#fa8c16' : '#1677ff' }}>{actionLabel}</span>
-                      <span style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {log.productTitle || log.productId}
-                      </span>
-                      {log.publication && <Tag>{publicationLabels[log.publication.state]}</Tag>}
-                      <span style={{ color: '#bbb', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                        {new Date(log.timestamp ?? run.startedAt).toLocaleTimeString('zh-CN')}
-                      </span>
-                      {!deletion && <Button type="link" size="small" disabled={run.state === 'running' || check.isPending}
-                        onClick={() => check.mutate({ runId: run.id, productId: log.productId })}>查审</Button>}
-                    </div>
-                    {(log.message || log.publication?.auditRemark) && (
-                      <div style={{ color: '#cf1322', fontSize: 12, marginTop: 4, lineHeight: 1.6, wordBreak: 'break-all' }}>
-                        {[log.message, log.publication?.auditRemark].filter(Boolean).join('；')}
-                      </div>
-                    )}
+          <Collapse size="small"
+            activeKey={logDays.filter(([day]) => openedDays[day] ?? day === today).map(([day]) => day)}
+            onChange={keys => setOpenedDays(Object.fromEntries(logDays.map(([day]) => [day, keys.includes(day)])))}
+            items={logDays.map(([day, batches]) => ({
+              key: day,
+              label: day === today ? `今天 · ${day}` : day,
+              children: [...batches.values()].map(({ run, rows }) => {
+                const productRows = rows.filter(({ log }) => log.productId);
+                const taskRows = rows.filter(({ log }) => !log.productId);
+                const taskDetails = taskRows.map(({ log, key, timestamp }) => (
+                  <div key={key} style={{ display: 'flex', gap: 8, paddingBlock: 3 }}>
+                    <time>{timeFormat.format(timestamp)}</time>
+                    <span>{log.message}</span>
                   </div>
-                </Fragment>
-              );
-            })}
-          </div>
+                ));
+                return (
+                  <section key={run.id} style={{ paddingBlock: 6 }}>
+                    <div style={{ color: '#595959', fontSize: 12, paddingBlock: 6, borderBottom: '1px solid #f0f0f0' }}>
+                      批次开始于 {dayFormat.format(run.startedAt)} {timeFormat.format(run.startedAt)}
+                    </div>
+                    {productRows.map(({ log, key, timestamp }) => {
+                      const { productId } = log;
+                      const failed = log.outcome === 'failed' || log.outcome === 'unconfirmed';
+                      return (
+                        <div key={key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px',
+                          padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
+                          <span title={productId} style={{ flex: '1 1 170px', overflowWrap: 'anywhere' }}>
+                            {log.productTitle || productId}
+                          </span>
+                          {log.editStatus !== undefined && <Tag color={log.editStatus === 8 ? 'orange' : 'default'}>
+                            编辑状态 {log.editStatus}
+                          </Tag>}
+                          <strong style={{ color: failed ? '#ad4e00' : '#1677ff' }}>{actionLabel(log)}</strong>
+                          {log.publication && <Tag>{publicationLabels[log.publication.state]}</Tag>}
+                          <span style={{ flex: '2 1 200px', color: failed ? '#ad4e00' : '#595959', overflowWrap: 'anywhere' }}>
+                            {[log.message, log.publication?.auditRemark].filter(Boolean).join('；')}
+                          </span>
+                          <time style={{ color: '#595959', fontSize: 12 }}>{timeFormat.format(timestamp)}</time>
+                          {productId && !log.operation && <Button type="link" size="small" disabled={run.state === 'running' || check.isPending}
+                            onClick={() => check.mutate({ runId: run.id, productId })}>查审</Button>}
+                        </div>
+                      );
+                    })}
+                    {productRows.length && taskRows.length ? (
+                      <details style={{ paddingBlock: 6, color: '#595959', fontSize: 12 }}>
+                        <summary>任务过程</summary>
+                        {taskDetails}
+                      </details>
+                    ) : taskDetails}
+                  </section>
+                );
+              }),
+            }))}
+          />
         )}
       </div>
     </div>
@@ -133,7 +190,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
               <Popover trigger="click" title="状态 8 是什么意思？" content={
                 <div style={{ maxWidth: 300 }}>
                   商品曾经提交审核但未通过。原草稿需要修改后才能重新上架，直接重复提审没有意义。
-                  勾选后，本次任务会先清理仍为状态 8 的失效草稿。
+                  勾选后，任务按草稿顺序处理，遇到仍为状态 8 的失效草稿就清理。
                 </div>
               }>
                 <Button type="text" size="small" aria-label="查看状态 8 说明" icon={<QuestionCircleOutlined />} />
@@ -150,7 +207,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
         {error && <Alert style={{ marginTop: 10 }} type="error" title={error.message} />}
         {activeRun && (
           <Alert style={{ marginTop: 10 }} type="info" showIcon icon={<ExclamationCircleOutlined />}
-            title={`任务执行中，已提审 ${displayedSubmittedCount} 个，已清理 ${activeRun.result?.deleted ?? 0} 个`} />
+            title={`任务执行中，已提审 ${displayedSubmittedCount} 个，已清理 ${displayedDeletedCount} 个`} />
         )}
         {latest && !activeRun && (result || latest.message) && (
           <Alert style={{ marginTop: 10 }} type={latest.state === 'failed' ? 'error' : latest.state === 'completed' ? 'success' : 'warning'} showIcon

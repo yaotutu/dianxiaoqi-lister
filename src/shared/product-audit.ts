@@ -1,11 +1,12 @@
 import type { ProductAuditTaskResult, ProductCopyPublication } from './types';
 
 export interface ProductAuditRunItem {
-  productId: string;
+  productId?: string;
   productTitle?: string;
+  editStatus?: number;
   timestamp?: number;
-  operation?: 'delete';
-  outcome: 'deleted' | 'submitted' | 'skipped' | 'failed' | 'unconfirmed';
+  operation?: 'delete' | 'scan' | 'quota' | 'check' | 'task';
+  outcome: 'recorded' | 'running' | 'deleted' | 'submitted' | 'skipped' | 'failed' | 'unconfirmed';
   publication?: ProductCopyPublication;
   message?: string;
 }
@@ -16,7 +17,10 @@ export interface ProductAuditRun {
   state: 'running' | 'completed' | 'stopped' | 'failed' | 'interrupted';
   startedAt: number;
   pendingProductId?: string;
+  pendingProductTitle?: string;
+  pendingEditStatus?: number;
   pendingOperation?: 'delete';
+  pendingStartedAt?: number;
   total: number;
   result?: ProductAuditTaskResult;
   message?: string;

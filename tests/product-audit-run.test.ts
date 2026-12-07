@@ -70,20 +70,51 @@ test('复用 Manager 外层和内层错误匹配，lister 默认保留草稿', (
   assert.equal(decideProductAuditFailure({ errcode: 1, rules: [], defaultAction: 'keepDraft' }).action, 'keepDraft');
 });
 
-test('勾选清理后复用已扫描的草稿，状态 8 不进入提审接口', async () => {
-  const submitted: string[] = [];
+test('勾选清理时按草稿顺序交替删除和提审，删除导致分页偏移也不会漏扫', async () => {
+  const ids = ['1', '2', '3', '4', '5'];
+  const steps: string[] = [];
   const result = await runProductAuditCycle({
-    config: { submitUnauditedDrafts: true, submitLimit: 1 },
+    config: { submitUnauditedDrafts: true, submitLimit: 2 },
     api: {
-      getDraftProducts: async () => assert.fail('不应在删除后重新读取分页'),
-      getProductDetail: async () => assert.fail('不应在删除后重复读取详情'),
+      getDraftProducts: async (_, cursor) => {
+        const offset = Number(cursor || 0);
+        const next = offset + 2;
+        return { productIds: ids.slice(offset, next), nextKey: String(next), hasMore: next < ids.length };
+      },
+      getProductDetail: async id => {
+        steps.push(`读取 ${id}`);
+        return draft(id, Number(id) % 2 === 1 ? 8 : 1);
+      },
     },
-    products: [draft('1', 8), draft('2', 1)],
-    submitDraft: async product => {
-      submitted.push(product.productId);
+    deleteFailedDraft: async ({ productId }) => {
+      steps.push(`删除 ${productId}`);
+      ids.splice(ids.indexOf(productId), 1);
+      return 'deleted';
+    },
+    submitDraft: async ({ productId }) => {
+      steps.push(`提审 ${productId}`);
       return 'success';
     },
   });
-  assert.deepEqual(submitted, ['2']);
-  assert.equal(result.submitted, 1);
+  assert.deepEqual(steps, ['读取 1', '删除 1', '读取 2', '提审 2', '读取 3', '删除 3', '读取 4', '提审 4', '读取 5', '删除 5']);
+  assert.equal(result.scanned, 5);
+  assert.equal(result.deleted, 3);
+  assert.equal(result.submitted, 2);
+});
+
+test('没有提审配额时继续按顺序清理状态 8，保留其他草稿', async () => {
+  const steps: string[] = [];
+  const result = await runProductAuditCycle({
+    config: { submitUnauditedDrafts: true, submitLimit: 0 },
+    api: {
+      getDraftProducts: async () => ({ productIds: ['1', '2', '3', '4'], nextKey: '', hasMore: false }),
+      getProductDetail: async id => draft(id, id === '2' || id === '4' ? 8 : id === '3' ? 3 : 1),
+    },
+    onSkip: async (product, reason) => { steps.push(`跳过 ${product.productId} ${reason}`); },
+    deleteFailedDraft: async ({ productId }) => { steps.push(`删除 ${productId}`); return 'deleted'; },
+    submitDraft: async () => assert.fail('没有额度时不能提交'),
+  });
+  assert.deepEqual(steps, ['跳过 1 quota', '删除 2', '跳过 3 state', '删除 4']);
+  assert.equal(result.deleted, 2);
+  assert.equal(result.skipped, 2);
 });

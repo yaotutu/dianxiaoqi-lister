@@ -61,12 +61,14 @@ test('collection, library, upload dialog, publishing records, and settings keep 
   assert.match(listingClientSource, /requestFreightTemplateDetail/);
 });
 
-test('商品提审沿用 Manager 的手动启动和逐条执行日志界面', () => {
+test('商品提审保留手动启动，执行记录按日期分组并逐条显示结果', () => {
   const auditSource = readFileSync(resolve(import.meta.dirname, '../src/pages/product-audit/ProductAuditPage.tsx'), 'utf8');
   assert.match(auditSource, /const renderExecutionLogs/);
-  assert.match(auditSource, /logs.map/);
+  assert.match(auditSource, /productRows\.map/);
+  assert.match(auditSource, /openedDays\[day\] \?\? day === today/);
+  assert.match(auditSource, /编辑状态 \{log\.editStatus\}/);
   assert.match(auditSource, /开始提审/);
-  assert.match(auditSource, /logs.map[\s\S]*>查审<\/Button>/);
+  assert.match(auditSource, /productRows\.map[\s\S]*>查审<\/Button>/);
   assert.doesNotMatch(auditSource, /rowSelection|查询审核状态|提审前类目诊断|微信草稿箱/);
 });
 

@@ -1,12 +1,6 @@
-/**
- * 运行时 channel 路由表。
- *
- * 「复制商品」业务域只用到的 channel 在这里注册为 feature map，
- * 业务实现由各 runtime handler 模块负责。
- *
- * 历史上 routes 还包括订单 / 草稿 / 提审 / 调度 / 合规 / 退款 / 发货 等十几个
- * 模块，全部随业务域删除。
- */
+/** 工作台的运行时路由表，各功能通过独立 handler 注册。 */
+import { createDraftBoxRuntimeHandlers } from '../runtime-handlers/draft-box-handlers';
+import { createProductAuditRuntimeHandlers } from '../runtime-handlers/product-audit-handlers';
 import { createAccountRuntimeHandlers } from '../runtime-handlers/account-handlers';
 import { createProductRuntimeHandlers } from '../runtime-handlers/product-handlers';
 import { createProductCopyRuntimeHandlers } from '../runtime-handlers/product-copy-handlers';
@@ -30,11 +24,20 @@ const FEATURE_CHANNELS = {
   'productSources:set': null,
   'productSources:remove': null,
   'products:getQrcode': null,
+  'draftBox:list': null,
+  'draftBox:delete': null,
+  'productAudit:check': null,
+  'productAudit:quota': null,
+  'productAudit:runs': null,
+  'productAudit:runManual': null,
+  'productAudit:stop': null,
   'productCopy:publication': null,
   'productCopy:getBatch': null,
   'productCopy:updateBatch': null,
   'shopCollection:finish': null,
   'shopCollection:collect': null,
+  'productCatalog:list': null,
+  'productCatalog:import': null,
   'productCopy:list': null,
   'productCopy:remove': null,
   'productCopy:getDraftParameterOptions': null,
@@ -88,6 +91,8 @@ export function createBackgroundRouter(options: CreateBackgroundRouterOptions): 
   return createRuntimeRouter({
     ...createAccountRuntimeHandlers(),
     ...createProductRuntimeHandlers(),
+    ...createDraftBoxRuntimeHandlers(),
+    ...createProductAuditRuntimeHandlers(),
     ...createProductSourceRuntimeHandlers(),
     ...createProductCopyRuntimeHandlers(options.getCurrentTabProductCopySession),
     ...createWxCategoryDataRuntimeHandlers(),

@@ -79,6 +79,9 @@ function fakeListingClient(
     async getDraftProducts() {
       return { productIds: [], nextKey: '', hasMore: false };
     },
+    async isDeletableFailedDraft() {
+      throw new Error('unexpected draft deletion eligibility check');
+    },
     async getPublication() {
       throw new Error('本测试不应查询发布状态');
     },

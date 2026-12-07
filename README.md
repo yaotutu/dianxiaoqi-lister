@@ -29,13 +29,15 @@ npm run verify
 
 日常联调的热重载和正式构建的加载方式见 [扩展加载与更新](docs/ai_guides/extension-reload.md)。真实 Chrome 主流程验收步骤见 [Chrome 回归清单](docs/chrome-regression-checklist.md)。
 
-## 核心工作流（5 个 Tab）
+## 核心工作流
 
 1. **商品采集**：通过共享工作标签页采集淘宝/天猫单品、批量链接或整店商品。
 2. **本地商品**：集中管理已采集商品，支持多选批量上架、批量删除、跳过已上草稿（`force`）与强制刷新服务端缓存（`forceRefreshCache`）。
 3. **上架记录**：追踪微信小店草稿箱记录、服务端类目转换流水，并执行手动提审与上架状态确认。
-4. **店铺管理**：绑定多个微信小店账号（AppID / AppSecret）与店铺运费模板。
-5. **设置**：配置 `dianxiaoqi-server` 服务地址与 Bearer Token，管理全局多套上架模板。
+4. **草稿箱**：按店铺和状态筛选微信草稿，手动批量删除失效草稿。
+5. **商品提审**：选择店铺后点击提审，后台提交符合条件的微信草稿，执行记录逐条展示提交结果和查审入口。
+6. **店铺管理**：绑定多个微信小店账号（AppID / AppSecret）与店铺运费模板。
+7. **设置**：配置 `dianxiaoqi-server` 服务地址与 Bearer Token，管理全局多套上架模板。
 
 ## 服务端配置（`dianxiaoqi-server`）
 

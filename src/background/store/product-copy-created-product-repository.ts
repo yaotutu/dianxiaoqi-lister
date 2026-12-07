@@ -47,8 +47,17 @@ export async function getProductCopyCreatedProduct(
   return await extensionDb.productCopyCreatedProducts.get(createdProductId(accountId, copyId)) || null;
 }
 
-export async function removeProductCopyCreatedProduct(accountId: string, copyId: string): Promise<void> {
-  await extensionDb.productCopyCreatedProducts.delete(createdProductId(accountId, copyId));
+export async function removeProductCopyCreatedProduct(accountId: string, copyId: string, productId?: string): Promise<void> {
+  const table = extensionDb.productCopyCreatedProducts;
+  const id = createdProductId(accountId, copyId);
+  if (productId === undefined) {
+    await table.delete(id);
+    return;
+  }
+  // 删除微信草稿期间允许同一来源重新上货，因此只清理被删的微信商品映射。
+  await extensionDb.transaction('rw', table, async () => {
+    if ((await table.get(id))?.productId === productId) await table.delete(id);
+  });
 }
 
 /** 按店铺查询，每个本地商品在同一家店对应一条当前发布记录。 */

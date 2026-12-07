@@ -1,5 +1,5 @@
 import type { ActivityLogDomain } from '../../../shared/activity-log.ts';
-import { resolvePublicationStatus } from './publication.ts';
+import { isFailedDraftDeletionCandidate, resolvePublicationStatus } from './publication.ts';
 import type { DraftProduct, ProductCopyPublication, QuotaResult, WxProductCategoryPath } from '../../../shared/types';
 import { createWxShopRequestClient } from '../core/request';
 import type {
@@ -193,8 +193,8 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     };
   }
 
-  /** 同时查询线上与草稿；只有线上数据明确为 5 才展示为已上架。 */
-  async function getPublication(productId: string): Promise<ProductCopyPublication> {
+  /** 同时读取线上和草稿版本，用于发布状态及删除安全校验。 */
+  async function getProductVersions(productId: string) {
     const path = '/channels/ec/product/get';
     const stage = '查询商品发布状态';
     const data = await wxshop.request<{
@@ -207,7 +207,17 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     for (const product of [data.product, data.edit_product]) {
       if (product && String(product.product_id) !== productId) throw new Error('微信返回的商品 ID 不匹配');
     }
+    return data;
+  }
+
+  async function getPublication(productId: string): Promise<ProductCopyPublication> {
+    const data = await getProductVersions(productId);
     return resolvePublicationStatus(data.product, data.edit_product, data.audit_info?.audit_remark);
+  }
+
+  async function isDeletableFailedDraft(productId: string): Promise<boolean> {
+    const { product, edit_product: draft } = await getProductVersions(productId);
+    return isFailedDraftDeletionCandidate(product, draft);
   }
 
   async function getProductDetail(productId: string): Promise<DraftProduct> {
@@ -638,6 +648,7 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     getDraftProducts,
     getProductDetail,
     getPublication,
+    isDeletableFailedDraft,
     getProductDetailFull,
     getProductQrcode,
     getAllCategoryPaths,

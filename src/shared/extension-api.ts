@@ -1,13 +1,5 @@
-/**
- * 前端 IPC SDK 入口。
- *
- * 「复制商品」业务域下，extensionApi 只暴露 productCopy / productSources / products /
- * accounts / config / wxCategoryData / settings /
- * taobaoWorkspace / taobaoLogin / app 这几组方法。
- *
- * 历史上还有 orders / drafts / shipping / purchaseLookup / taobaoRefund / quota /
- * productAudit / scheduledJobs / violationWords / license 域，已经随业务一起删除。
- */
+/** 上货工作台的类型化 IPC 调用和事件订阅。 */
+import type { DraftBoxFilter } from './draft-box';
 import type {
   Account,
   ProductCopyCreatedProductRecord,
@@ -69,6 +61,18 @@ function onRuntimeEvent<T>(event: string, callback: (payload: T) => void): () =>
 }
 
 export const extensionApi = {
+  draftBox: {
+    list: (accountId: string, filter: DraftBoxFilter) => invoke('draftBox:list', accountId, filter),
+    delete: (accountId: string, ids: string[]) => invoke('draftBox:delete', accountId, ids),
+  },
+  productAudit: {
+    check: (accountId: string, runId: string, productId: string) => invoke('productAudit:check', accountId, runId, productId),
+    quota: (accountId: string) => invoke('productAudit:quota', accountId),
+    runs: (accountId: string) => invoke('productAudit:runs', accountId),
+    start: (accountId: string) => invoke('productAudit:runManual', accountId),
+    stop: (accountId: string, runId: string) => invoke('productAudit:stop', accountId, runId),
+    onChanged: (callback: (event: { accountId: string }) => void) => onRuntimeEvent('productAudit:changed', callback),
+  },
   accounts: {
     list: (): Promise<Account[]> => invoke('accounts:list'),
     add: (name: string, config: Config): Promise<Account> => invoke('accounts:add', name, config),
@@ -92,6 +96,10 @@ export const extensionApi = {
   shopCollection: {
     collect: (command: { url: string } | { taskId: string }) => invoke('shopCollection:collect', command),
     finish: (taskId: string) => invoke('shopCollection:finish', taskId),
+  },
+  productCatalog: {
+    list: (after?: string) => invoke('productCatalog:list', after),
+    import: (id: string) => invoke('productCatalog:import', id),
   },
   productCopy: {
     getBatch: () => invoke('productCopy:getBatch'),

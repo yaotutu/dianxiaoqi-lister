@@ -56,6 +56,28 @@ function buildAuthHeaders(token: string, extra?: Record<string, string>): Record
   return headers;
 }
 
+/** 一个扩展调用只有一个请求键，短暂网络中断时沿用原键重试。 */
+async function postModelRequest(fetcher: typeof fetch, url: string, token: string, body: object, timeout: number) {
+  const request: RequestInit = {
+    method: 'POST',
+    headers: buildAuthHeaders(token, { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  };
+  try {
+    return await fetcher(url, request);
+  } catch {
+    if (!request.signal?.aborted) {
+      try {
+        return await fetcher(url, request);
+      } catch {
+        // 保留同一请求键，网络最终失败按原有服务端离线提示处理。
+      }
+    }
+    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
+  }
+}
+
 /** 统一解析店小七服务端错误响应体（兼容新结构 { error: { code, message }, requestId }）。 */
 function formatServerError(response: Response, payload: unknown, prefix: string): Error {
   const record = (payload && typeof payload === 'object' ? payload : null) as ServerErrorPayload | null;
@@ -177,20 +199,10 @@ export async function resolveWishopCategoryDetail(
   ].filter(part => part.trim()).join('\n').slice(0, 3000).trim();
   if (!description) throw new Error('未采集到商品描述，无法匹配微信小店类目');
 
-  const response = await fetcher(`${baseUrl}/v1/wx/category/resolve`, {
-    method: 'POST',
-    headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      title,
-      sourceCategory,
-      sourceCategoryId,
-      description,
-      ...(options?.forceRefresh ? { forceRefresh: true } : {}),
-    }),
-    signal: AbortSignal.timeout(25_000),
-  }).catch(() => {
-    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
-  });
+  const response = await postModelRequest(fetcher, `${baseUrl}/v1/wx/category/resolve`, token, {
+    title, sourceCategory, sourceCategoryId, description,
+    ...(options?.forceRefresh ? { forceRefresh: true } : {}),
+  }, 25_000);
 
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok) {
@@ -248,17 +260,10 @@ export async function resolveWishopAttributes(
   const { fetcher, getSettings } = normalizeDependencies(deps);
   const { baseUrl, token } = await resolveConnectionConfig(getSettings);
 
-  const response = await fetcher(`${baseUrl}/v1/wx/category/attributes`, {
-    method: 'POST',
-    headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      ...input,
-      ...(options?.forceRefresh ? { forceRefresh: true } : {}),
-    }),
-    signal: AbortSignal.timeout(95_000),
-  }).catch(() => {
-    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
-  });
+  const response = await postModelRequest(fetcher, `${baseUrl}/v1/wx/category/attributes`, token, {
+    ...input,
+    ...(options?.forceRefresh ? { forceRefresh: true } : {}),
+  }, 95_000);
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {

@@ -23,7 +23,7 @@ test('只有用户请求提审且平台仍为未提审草稿才会写入', async
   assert.equal((await runPublicationAction(client, '123', 'check')).state, 'draft');
   assert.deepEqual(submissions, []);
   assert.equal((await runPublicationAction(client, '123', 'submit')).state, 'reviewing');
-  for (const edit_status of [2, 3, 4, 7]) {
+  for (const edit_status of [2, 3, 4, 7, 72, 73]) {
     current = resolvePublicationStatus(undefined, { status: 0, edit_status });
     assert.equal((await runPublicationAction(client, '123', 'submit')).state, current.state);
   }

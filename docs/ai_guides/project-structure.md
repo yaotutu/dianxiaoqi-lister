@@ -17,6 +17,8 @@
   - `shop-collection/`：整店商品链接采集（嵌入采集工作流）。
   - `product-library/`：本地商品库（含多选批量操作、批量删除与 `StoreDraftUploadDialog.tsx` 批量上架弹窗）。
   - `product-publishing/`：上架记录与服务端类目转换明细查看。
+  - `draft-box/`：微信草稿筛选及失效草稿清理。
+  - `product-audit/`：店铺级手动提审和执行记录。
   - `product-copy/`：手动提审与上架状态确认组件（`ManualPublication.tsx`）。
   - `store-management/`：多微信小店绑定与运费模板配置（`StoreFreightTemplateDialog.tsx`）。
   - `settings/`：服务端配置（`WishopServerSettingsCard.tsx`）与全局多套上架模板管理（`PublishingTemplatesCard.tsx`）。

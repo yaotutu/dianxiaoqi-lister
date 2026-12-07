@@ -1,3 +1,4 @@
+import { importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
 import { readProductCopyBatch, updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
@@ -16,7 +17,7 @@ import type {
   TaobaoSecurityChallengeSnapshot,
 } from '../../shared/types.ts';
 import type { RuntimeHandlerMap } from '../router/runtime-router.ts';
-import { getProductCopyCreatedProduct, listCreatedProductsForCopy, listProductCopyCreatedProducts, saveProductCopyPublication } from '../store/product-copy-created-product-repository.ts';
+import { getProductCopyCreatedProduct, listCreatedProductsForCopy, listProductCopyCreatedProducts } from '../store/product-copy-created-product-repository.ts';
 import {
   bindProductPublishingFreightTemplate,
   getProductCopyDefaultSettings,
@@ -34,7 +35,8 @@ import {
   saveCurrentPageProductCopy,
   updateProductCopySessionStatus,
 } from '../services/product-copy-session-service.ts';
-import { createWxProductFullCategorySuggestion } from '../services/product-copy-full-category-ai-service.ts';
+import { resolveWishopAttributes, resolveWishopCategoryDetail } from '../services/wishop-category-client.ts';
+import { getProductCopyRecord } from '../store/product-copy-record-repository.ts';
 import {
   createPreparedWxDraftBoxProduct,
   createWxDraftBoxProductFromCopyRecord,
@@ -46,7 +48,7 @@ import { getProductCopyDraftParameterOptions, listProductPublishingFreightTempla
 
 import { getAppSettings } from '../store/settings-repository.ts';
 import { getListingClient } from '../wxshop/client-registry';
-import { runPublicationAction } from '../wxshop/listing/publication.ts';
+import { runSingleAuditPublication } from '../services/product-audit-service';
 
 type GetCurrentTabSession = (sender?: chrome.runtime.MessageSender) => Promise<unknown>;
 
@@ -123,20 +125,14 @@ export function createProductCopyRuntimeHandlers(
       if (action !== 'check' && action !== 'submit') throw new Error('不支持的发布操作');
       const localDraft = await getProductCopyCreatedProduct(accountId, copyId);
       if (localDraft?.productId !== productId) throw new Error('该微信商品与当前店铺和本地商品的上架记录不匹配');
-      const label = action === 'submit' ? '提交审核' : '查询发布状态';
-      await recordPublishingChange(localDraft, `开始${label}`);
-      try {
-        if (action === 'submit' && !localDraft.skuVerified) {
-          throw new Error('当前草稿缺少通过的逐 SKU 对账记录，不能提审');
-        }
-        const publication = await runPublicationAction(await getListingClient(accountId), productId, action);
-        await saveProductCopyPublication(accountId, copyId, productId, publication);
-        await recordPublishingChange(localDraft, `${label}完成`, { publication });
-        return publication;
-      } catch (error) {
-        await recordPublishingChange(localDraft, `${label}失败：${error instanceof Error ? error.message : '未知错误'}`);
-        throw error;
-      }
+      return runSingleAuditPublication(accountId, productId, action);
+    },
+    async 'productCatalog:list'([after]) {
+      return listSharedProducts(typeof after === 'string' ? after : undefined);
+    },
+    async 'productCatalog:import'([id]) {
+      if (typeof id !== 'string') throw new Error('共享商品 ID 无效');
+      await importSharedProduct(id);
     },
     async 'productCopy:list'() {
       return productCopyRecordStore.list();
@@ -184,10 +180,19 @@ export function createProductCopyRuntimeHandlers(
       return failProductCopySession(args[0] as string, args[1] as string);
     },
     async 'productCopy:suggestWxCategoryFromFullList'(args) {
-      return createWxProductFullCategorySuggestion(args[0] as CreateWxProductDraftSuggestionInput);
+      const { copyId } = args[0] as CreateWxProductDraftSuggestionInput;
+      const listing = await getProductCopyRecord(copyId);
+      if (!listing) throw new Error('采集商品不存在或已删除');
+      const { paths, conversion } = await resolveWishopCategoryDetail(listing);
+      return {
+        copyId, catIds: paths[0]!, categoryPath: conversion.selectedPath?.split(' / '),
+        attrs: [], confidence: 0, reason: '店小七服务端匹配', warnings: [],
+      };
     },
     async 'productCopy:prepareWxDraftBoxProduct'(args) {
-      return prepareWxDraftBoxProductFromCopyRecord(await withConfirmedTemplate(args[0] as CreateWxDraftBoxProductPrepareInput));
+      return prepareWxDraftBoxProductFromCopyRecord(await withConfirmedTemplate(args[0] as CreateWxDraftBoxProductPrepareInput), {
+        resolveAttributes: resolveWishopAttributes,
+      });
     },
     async 'productCopy:createPreparedWxDraftBoxProduct'(args) {
       const input = args[0] as CreatePreparedWxDraftBoxProductInput;
@@ -232,7 +237,7 @@ export function createProductCopyRuntimeHandlers(
     async 'productCopy:createWxDraftBoxProduct'(args) {
       const input = args[0] as CreateWxDraftBoxProductInput;
       return runDraftPublishingAttempt(input, async (onProgress, onTemplateResolved) =>
-        createWxDraftBoxProductFromCopyRecord(await withConfirmedTemplate(input), { onProgress, onTemplateResolved }));
+        createWxDraftBoxProductFromCopyRecord(await withConfirmedTemplate(input), { onProgress, onTemplateResolved, resolveAttributes: resolveWishopAttributes }));
     },
     async 'productCopy:deleteCreatedWxDraftBoxProduct'(args) {
       const input = args[0] as DeleteCreatedWxDraftBoxProductInput;

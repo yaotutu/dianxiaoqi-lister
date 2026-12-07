@@ -2,7 +2,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { extensionApi } from '../shared/extension-api';
 import { Flex, Layout as AntLayout, Menu, Space, Spin, Typography, theme } from 'antd';
-import { DatabaseOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
+import { AuditOutlined, DatabaseOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -17,12 +17,16 @@ const StoreManagementPage = lazy(() => import('../pages/store-management/StoreMa
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
 const ProductLibraryPage = lazy(() => import('../pages/product-library/ProductLibraryPage'));
+const DraftBoxPage = lazy(() => import('../pages/draft-box/DraftBoxPage'));
+const ProductAuditPage = lazy(() => import('../pages/product-audit/ProductAuditPage'));
 const ProductPublishingPage = lazy(() => import('../pages/product-publishing/ProductPublishingPage'));
 
 const MODULES: { key: DashboardModuleType; label: string }[] = [
   { key: 'productCollection', label: '商品采集' },
   { key: 'productLibrary', label: '本地商品' },
   { key: 'productPublishing', label: '上架记录' },
+  { key: 'draftBox', label: '草稿箱' },
+  { key: 'productAudit', label: '商品提审' },
   { key: 'storeManagement', label: '店铺管理' },
   { key: 'settings', label: '设置' },
 ];
@@ -31,6 +35,8 @@ const moduleIcons: Record<DashboardModuleType, React.ReactNode> = {
   productCollection: <LinkOutlined />,
   productLibrary: <DatabaseOutlined />,
   productPublishing: <RocketOutlined />,
+  draftBox: <InboxOutlined />,
+  productAudit: <AuditOutlined />,
   storeManagement: <ShopOutlined />,
   settings: <SettingOutlined />,
 };
@@ -112,6 +118,8 @@ const Layout: React.FC = () => {
                 {activeModule === 'productPublishing' && (
                   <ProductPublishingPage accounts={accounts} />
                 )}
+                {activeModule === 'draftBox' && <DraftBoxPage accounts={accounts} />}
+                {activeModule === 'productAudit' && <ProductAuditPage accounts={accounts} />}
                 {activeModule === 'storeManagement' && (
                   <StoreManagementPage
                     accounts={accounts}

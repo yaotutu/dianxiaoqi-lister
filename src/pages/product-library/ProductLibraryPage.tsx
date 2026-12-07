@@ -5,6 +5,7 @@ import { Alert, Button, Card, Descriptions, Drawer, Image, Input, Popconfirm, Sp
 import { extensionApi } from '../../shared/extension-api';
 import type { Account, ProductCopyRecord } from '../../shared/types';
 import { queryKeys } from '../../query/query-keys';
+import SharedProductLibrary from './SharedProductLibrary';
 import StoreDraftUploadDialog from './StoreDraftUploadDialog';
 
 interface Props {
@@ -19,6 +20,7 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
   const [uploadProducts, setUploadProducts] = useState<ProductCopyRecord[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [preview, setPreview] = useState<ProductCopyRecord>();
+  const [showShared, setShowShared] = useState(false);
   const [keyword, setKeyword] = useState('');
 
   const products = useQuery({
@@ -74,6 +76,7 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
         title={`本地商品（${records.length}）`}
         extra={(
           <Space wrap>
+            <Button onClick={() => setShowShared(true)}>共享商品</Button>
             <Button
               type="primary"
               disabled={selectedProducts.length === 0}
@@ -177,6 +180,13 @@ export default function ProductLibraryPage({ stores, onGoStoreManagement, onGoPu
           <Button type="primary" onClick={() => { setUploadProducts([preview]); setPreview(undefined); }}>上传草稿箱</Button>
         </Space>}
       </Drawer>
+
+      {showShared && (
+        <SharedProductLibrary
+          localIds={records.map(item => item.id)}
+          onClose={() => setShowShared(false)}
+        />
+      )}
 
       {uploadProducts.length > 0 && (
         <StoreDraftUploadDialog

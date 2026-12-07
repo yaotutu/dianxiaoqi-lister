@@ -1,6 +1,10 @@
 import type { ProductCopyRecord, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
 import { collectionFieldLabels } from '../../shared/product-collection-fields.ts';
+import { createCatalogSubmission, wakeCatalogSync } from '../services/product-catalog-sync.ts';
+import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
 import { extensionDb } from '../db/extension-db.ts';
+
+const logger = createDiagnosticLogger({ domain: 'productCopy', component: 'catalog-outbox' });
 
 function collectionId(listing: Pick<ProductCopyRecord, 'identity'>): string {
   return `${listing.identity.platform}:${listing.identity.itemId}`;
@@ -48,6 +52,20 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
     updatedAt: input.updatedAt || now,
     collectedAt: input.collectedAt || existing?.collectedAt || now,
   });
+  try {
+    const task = createCatalogSubmission(listing);
+    if (task) {
+      await extensionDb.transaction('rw', extensionDb.productCopyRecords, extensionDb.productCatalogOutbox, async () => {
+        await extensionDb.productCopyRecords.put(listing);
+        await extensionDb.productCatalogOutbox.add(task);
+      });
+      wakeCatalogSync();
+      return listing;
+    }
+  } catch {
+    // 队列不可用时继续使用原来的本地保存路径，采集结果无需等待云端。
+    logger.warn('无法保存商品同步任务', { id });
+  }
   await extensionDb.productCopyRecords.put(listing);
   return listing;
 }

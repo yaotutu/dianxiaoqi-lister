@@ -1,3 +1,5 @@
+import type { ProductCatalogSubmission } from '../../shared/product-catalog';
+import type { ProductAuditRun } from '../../shared/product-audit';
 import Dexie, { type Table } from 'dexie';
 import type { NotificationPreference } from '../../shared/notification';
 import type { AppSettings } from '../../shared/settings';
@@ -104,6 +106,9 @@ export class ExtensionDb extends Dexie {
   productCopyDefaultSettings!: Table<ProductCopyDefaultSettings, string>;
   wxCategoryProductRules!: Table<WxCategoryProductRuleCacheItem, string>;
 
+  productCatalogOutbox!: Table<ProductCatalogSubmission, string>;
+  productAuditRuns!: Table<ProductAuditRun, string>;
+
   constructor() {
     super(EXTENSION_DB_NAME);
     // 作为独立新项目起点，直接使用干净的 version(1) 声明现存全部索引表，不再背负旧库迁移历史。
@@ -118,6 +123,12 @@ export class ExtensionDb extends Dexie {
       productPublishingAttempts: 'id, accountId, copyId, productId, updatedAt',
       productCopyDefaultSettings: 'accountId, updatedAt',
       wxCategoryProductRules: 'id, catId, releaseMode, updatedAt, lastError',
+    });
+    this.version(2).stores({
+      productAuditRuns: 'id, [accountId+startedAt], state',
+    });
+    this.version(3).stores({
+      productCatalogOutbox: 'taskId, nextAt',
     });
   }
 }

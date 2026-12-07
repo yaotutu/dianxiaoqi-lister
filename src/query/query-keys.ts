@@ -1,11 +1,13 @@
-/**
- * TanStack Query 的 queryKey 集合。
- *
- * 集中在一处维护，避免各页面写散。值是 readonly 元组，确保引用稳定。
- *
- * 已删除的订单 / 草稿 / 提审 / 调度 / 合规 / 退款 / 发货 相关 key 全部清掉。
- */
+/** 集中声明工作台使用的 TanStack Query key。 */
 export const queryKeys = {
+  draftBox: {
+    account: (accountId: string) => ['draftBox', accountId] as const,
+    list: (accountId: string, filter: string) => ['draftBox', accountId, filter] as const,
+  },
+  productAudit: {
+    quota: (accountId: string) => ['productAudit', accountId, 'quota'] as const,
+    runs: (accountId: string) => ['productAudit', accountId, 'runs'] as const,
+  },
   accounts: {
     list: ['accounts'] as const,
     active: ['accounts', 'active'] as const,

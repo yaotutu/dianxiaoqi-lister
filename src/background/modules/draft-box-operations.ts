@@ -1,0 +1,45 @@
+import type { DraftBoxDeleteItem, DraftBoxRow } from '../../shared/draft-box.ts';
+import type { DraftProduct } from '../../shared/types.ts';
+import type { WxShopListingClient } from '../wxshop/listing/types.ts';
+import { isFailedDraftDeletionCandidate } from '../wxshop/listing/publication.ts';
+
+/** 仅允许用户清理仍处于状态 8 的草稿，其他状态仍可浏览。 */
+export function toDraftBoxRow(draft: DraftProduct): DraftBoxRow {
+  const { productId, title, status, editStatus } = draft;
+  let state: DraftBoxRow['state'] = 'other';
+  if (editStatus === 8) state = 'failed';
+  else if (editStatus === 2) state = 'reviewing';
+  else if (editStatus === 7) state = 'uploading';
+  else if (editStatus === 3) state = 'rejected';
+  else if (editStatus === 4) state = 'approved';
+  else if (status === 0 && (editStatus === 0 || editStatus === 1)) state = 'pending';
+  return { productId, title: title || productId, state, editStatus, deletable: isFailedDraftDeletionCandidate(undefined, { status, edit_status: editStatus }) };
+}
+
+function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : '请求失败')
+    .replace(/((?:access_token|app_?secret)\s*[:=]\s*)[^\s&,;]+/gi, '$1[已隐藏]').slice(0, 1000);
+}
+
+/** 每条删除前重新读取微信数据，只有仍可清理的草稿才发出删除请求。 */
+export async function deleteFailedDraft(
+  api: Pick<WxShopListingClient, 'isDeletableFailedDraft' | 'deleteProduct'>, productId: string,
+): Promise<DraftBoxDeleteItem> {
+  try {
+    if (!(await api.isDeletableFailedDraft(productId))) {
+      return { productId, outcome: 'skipped', message: '草稿状态已变化或存在正式商品' };
+    }
+  } catch (error) {
+    return { productId, outcome: 'failed', message: errorText(error) };
+  }
+  try {
+    const result = await api.deleteProduct(productId);
+    if (result?.errcode === 0) return { productId, outcome: 'deleted' };
+    if (Number.isInteger(result?.errcode)) {
+      return { productId, outcome: 'failed', message: `微信错误 ${result.errcode}：${errorText(new Error(result.errmsg || '删除失败'))}` };
+    }
+    return { productId, outcome: 'unconfirmed', message: '微信未返回明确的删除结果，请刷新列表确认' };
+  } catch (error) {
+    return { productId, outcome: 'unconfirmed', message: `请刷新列表确认：${errorText(error)}` };
+  }
+}

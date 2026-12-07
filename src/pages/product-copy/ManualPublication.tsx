@@ -18,13 +18,14 @@ export default function ManualPublication({ draft, verified, publication }: {
   const client = useQueryClient();
   const operation = useMutation({
     mutationFn: (action: ProductCopyPublicationAction) => extensionApi.productCopy.publication(draft.accountId, draft.copyId, draft.productId, action),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProducts(draft.accountId) });
-      void client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProductsForCopy(draft.copyId) });
-      void client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProduct(draft.accountId, draft.copyId) });
-    },
+    onSuccess: () => Promise.all([
+      client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] }),
+      client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProducts(draft.accountId) }),
+      client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProductsForCopy(draft.copyId) }),
+      client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProduct(draft.accountId, draft.copyId) }),
+    ]),
   });
-  const current = operation.data ?? publication;
+  const current = publication ?? operation.data;
   const state = current?.state;
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>

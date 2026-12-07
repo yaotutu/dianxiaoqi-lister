@@ -1,14 +1,7 @@
-/**
- * 全局 IPC channel 协议。
- *
- * 「复制商品」业务域只声明这一份 channel 集合，由 src/shared/extension-api.ts 暴露给前端
- * 调用。任何新增 channel 都必须先在 productCopy* / productSources* / wxCategoryData*
- * / accounts* / config* / taobaoWorkspace* / taobaoLogin* /
- * settings* / app:* 命名空间下加。
- *
- * 已删除的订单 / 独立提审 / 调度 / 合规 / 退款 / 发货 / 鉴权 / 违规词 相关 channel 不再
- * 在这里声明。
- */
+import type { ProductCatalogPageResult } from './product-catalog';
+/** 上货工作台的全局 IPC 协议，由 extensionApi 暴露给页面。 */
+import type { DraftBoxDeleteItem, DraftBoxFilter, DraftBoxListResult } from './draft-box';
+import type { ProductAuditRun } from './product-audit';
 import type {
   AppSettings,
   AppSettingsPatch,
@@ -68,11 +61,20 @@ export interface RuntimeChannels {
   'productSources:remove': { args: [accountId: string, productId: string, sourceId: string]; result: ProductSourceBinding };
   'products:getQrcode': { args: [accountId: string, productId: string]; result: ProductQrcodeResult };
 
+  'draftBox:list': { args: [accountId: string, filter: DraftBoxFilter]; result: DraftBoxListResult };
+  'draftBox:delete': { args: [accountId: string, ids: string[]]; result: DraftBoxDeleteItem[] };
+  'productAudit:check': { args: [accountId: string, runId: string, productId: string]; result: void };
+  'productAudit:quota': { args: [accountId: string]; result: import('./types').QuotaResult };
+  'productAudit:runs': { args: [accountId: string]; result: ProductAuditRun[] };
+  'productAudit:runManual': { args: [accountId: string]; result: string };
+  'productAudit:stop': { args: [accountId: string, runId: string]; result: void };
   'productCopy:publication': { args: [accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction]; result: ProductCopyPublication };
   'productCopy:getBatch': { args: []; result: import('./types.ts').ProductCopyBatch };
   'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: import('./types.ts').ProductCopyBatch };
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
+  'productCatalog:list': { args: [after?: string]; result: ProductCatalogPageResult };
+  'productCatalog:import': { args: [id: string]; result: void };
   'productCopy:list': { args: []; result: ProductCopyRecord[] };
   'productCopy:remove': { args: [copyId: string]; result: void };
   'productCopy:getDraftParameterOptions': { args: [accountId: string]; result: ProductCopyDraftParameterOptions };

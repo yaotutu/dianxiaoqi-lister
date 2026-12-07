@@ -88,6 +88,7 @@ Chrome Manifest V3 插件，聚焦商品采集、本地商品库、批量上架�
 - 上货草稿箱 vs 商品提审边界、`listing=0` 门禁、逐 SKU 对账 → `docs/ai_guides/listing-vs-audit.md`
 - 共享淘宝工作页、导航所有权与任务队列 → `docs/ai_guides/taobao-work-page.md`
 - 淘宝/天猫页面读取、`src/content/taobao/` 分层、选择器保守原则、工作标签页、安全验证 → `docs/ai_guides/taobao-reading.md`
+- 采集后静默同步与共享商品导入 → `docs/ai_guides/shared-product-catalog.md`
 - 扩展后台诊断与日志安全 → `docs/ai_guides/logging.md`
 
 > 每个领域指南文件顶部第一行都写明了「适用范围 / 改 X 时必读」，先看那一行判断是否真的需要读全文。

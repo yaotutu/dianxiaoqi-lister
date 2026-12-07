@@ -7,7 +7,7 @@ import { addAccount, enrollShopBackups, removeAccount, updateAccount } from '../
 test('shop backup queue retains the original cloud owner and replaces an upload with an unbind', async () => {
   const first = { baseUrl: 'http://example.test:12331', userId: 'usr_first' };
   const second = { ...first, userId: 'usr_second' };
-  const config = { appId: 'wx0123456789abcdef', appSecret: 'fixture-secret' };
+  const config = { appId: 'fixture-shop-id', appSecret: 'fixture-secret' };
   try {
     const account = await addAccount('测试店铺', config);
     assert.equal(await extensionDb.shopBackupTasks.count(), 0);

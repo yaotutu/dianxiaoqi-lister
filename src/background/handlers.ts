@@ -4,6 +4,8 @@
  * 把所有「复制商品」业务域的 channel 统一接入 chrome.runtime.onMessage。
  * 业务实现全部由 runtime router 调度；这里只负责把消息分发到 router。
  */
+import { createDiagnosticLogger } from './logging/diagnostic-logger';
+import type { ActivityLogDomain } from '../shared/activity-log';
 import { createBackgroundRouter } from './router/create-background-router';
 import { getProductCopySessionByTab } from './services/product-copy-session-service';
 
@@ -34,8 +36,27 @@ async function handleMessage(
   sender?: chrome.runtime.MessageSender,
 ): Promise<unknown> {
   const routedHandler = runtimeRouter.resolve(channel);
-  if (routedHandler) return routedHandler(args, sender);
-  throw new Error(`Unknown runtime channel: ${channel}`);
+  if (!routedHandler) throw new Error(`Unknown runtime channel: ${channel}`);
+  if (channel.startsWith('diagnostics:')) return routedHandler(args, sender);
+
+  const group = channel.split(':', 1)[0];
+  const domain: ActivityLogDomain = group === 'accounts' || group === 'config' ? 'store'
+    : group === 'productAudit' || group === 'draftBox' ? 'productAudit'
+    : group === 'productCopy' || group === 'shopCollection' || group === 'productCatalog' ? 'productCopy' : 'system';
+  const logger = createDiagnosticLogger({ domain, component: 'runtime' });
+  const runId = crypto.randomUUID();
+  const started = Date.now();
+  // 读取失败也记录。高频轮询成功时无需逐次落库。
+  const tracked = !/:(?:get|list|checkAccess|read|quota|version|syncStatus|access|runs)/u.test(channel);
+  if (tracked) await logger.info('操作开始', { channel, runId });
+  try {
+    const result = await routedHandler(args, sender);
+    if (tracked) await logger.info('操作完成', { channel, runId, durationMs: Date.now() - started });
+    return result;
+  } catch (error) {
+    await logger.error('操作失败', { channel, runId, durationMs: Date.now() - started });
+    throw error;
+  }
 }
 
 export function installRuntimeHandlers(): void {

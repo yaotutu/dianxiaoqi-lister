@@ -10,7 +10,7 @@ import {
 } from '../../shared/product-copy-image-upload-plan.ts';
 import type { WxShopListingClient } from '../wxshop/listing/types.ts';
 
-type ImageTransferLogger = Pick<ReturnType<typeof import('../logging/diagnostic-logger.ts').createDiagnosticLogger>, 'info' | 'warn' | 'error'>;
+type ImageTransferLogger = Record<'info' | 'warn' | 'error', (message: string, ...args: unknown[]) => void | Promise<void>>;
 
 export type WxDraftImageUploadSource = ProductCopyImageUploadPlanSource;
 

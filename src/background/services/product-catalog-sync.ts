@@ -34,14 +34,26 @@ function submissionBody(task: ProductCatalogSubmission): string {
 /** 对恢复频率做退避。日限额和短时限流只推迟任务，不消耗重试次数。 */
 async function deliver(task: ProductCatalogSubmission, connection: NonNullable<Awaited<ReturnType<typeof getCatalogConnection>>>) {
   const outbox = extensionDb.productCatalogOutbox;
+  const trace = { taskId: task.taskId, productId: `${task.snapshot.identity.platform}:${task.snapshot.identity.itemId}`,
+    attempts: task.attempts + 1, sizeBytes: new TextEncoder().encode(submissionBody(task)).byteLength };
+  await logger.info('开始上传云商品快照', trace);
   let status: number | undefined;
   try {
     const response = await requestCatalog(connection, '/submissions', submissionBody(task));
     status = response.status;
     if (status === 202) {
       await outbox.delete(task.taskId);
+      await logger.info('云服务已受理，等待图片归档', { ...trace, status });
       return;
     }
+    const payload = await response.json().catch(() => undefined) as
+      { requestId?: string; code?: string; error?: { code?: string; message?: string } } | undefined;
+    const field = /^商品快照字段无效：([\w.]+)$/u.exec(payload?.error?.message ?? '')?.[1]
+      ?? /^请求参数不合法：([\w.]+):/u.exec(payload?.error?.message ?? '')?.[1];
+    await logger.warn('云商品上传被拒绝', {
+      ...trace, status, requestId: payload?.requestId ?? response.headers.get('X-Request-Id'),
+      errorCode: payload?.error?.code ?? payload?.code, field,
+    });
     if (status === 429) {
       const seconds = Number(response.headers.get('Retry-After')) || 60;
       await outbox.update(task.taskId, { nextAt: Date.now() + Math.min(86400, Math.max(1, seconds)) * 1000 });
@@ -52,13 +64,14 @@ async function deliver(task: ProductCatalogSubmission, connection: NonNullable<A
       return { pauseUntil: Date.now() + 15 * 60000 };
     }
   } catch {
-    // Worker 被回收或连接失败时保留原 ID，服务端按原任务去重。
+    await logger.warn('云商品上传未收到响应', trace);
+    // 保留原任务 ID，服务端按原任务去重。
   }
 
   const attempts = task.attempts + 1;
   if (attempts >= MAX_ATTEMPTS || [400, 403, 409, 413, 422].includes(status ?? 0)) {
     await outbox.delete(task.taskId);
-    logger.warn('商品同步任务已结束', { taskId: task.taskId, status, attempts });
+    logger.warn('商品同步任务已结束', { ...trace, status, attempts });
   } else {
     await outbox.update(task.taskId, { attempts, nextAt: Date.now() + 60000 * 2 ** attempts });
   }

@@ -1,3 +1,4 @@
+import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
 import type { LocalShopImportResult, ShopSyncStatus } from '../../shared/shop-binding.ts';
 import type { Account, Config } from '../../shared/types.ts';
 import { extensionDb, type AccountRecord } from '../db/extension-db.ts';
@@ -9,6 +10,7 @@ import { requestWishop } from './wishop-transport.ts';
 type Connection = NonNullable<Awaited<ReturnType<typeof getShopCloudConnection>>>;
 type CloudShop = Config & { name: string };
 const alarm = 'cloud-shop-sync';
+const logger = createDiagnosticLogger({ domain: 'store', component: 'shop-sync' });
 let queue: Promise<unknown> = Promise.resolve();
 let status: ShopSyncStatus = {};
 let statusScope = '';
@@ -107,6 +109,7 @@ async function pull(current: Connection) {
     await applySnapshot(current, await response.json() as CloudShop[]);
     status = { userId: current.userId, syncedAt: Date.now() };
   } catch (error) {
+    await logger.warn('云端店铺列表同步失败');
     status = { userId: current.userId, syncedAt: statusScope === scopeKey(current) ? status.syncedAt : undefined,
       error: error instanceof Error ? error.message : '店铺同步失败' };
   }

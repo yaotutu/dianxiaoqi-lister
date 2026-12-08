@@ -2,7 +2,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { extensionApi } from '../shared/extension-api';
 import { Flex, Layout as AntLayout, Menu, Space, Spin, Typography, theme } from 'antd';
-import { AuditOutlined, CloudOutlined, DatabaseOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
+import { AuditOutlined, CloudOutlined, DatabaseOutlined, FileSearchOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -14,6 +14,7 @@ import {
 } from '../stores/dashboard-ui-preferences-store';
 
 const StoreManagementPage = lazy(() => import('../pages/store-management/StoreManagementPage'));
+const DiagnosticsPage = lazy(() => import('../pages/diagnostics/DiagnosticsPage'));
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
 const ProductLibraryPage = lazy(() => import('../pages/product-library/ProductLibraryPage'));
@@ -30,6 +31,7 @@ const MODULES: { key: DashboardModuleType; label: string }[] = [
   { key: 'draftBox', label: '草稿箱' },
   { key: 'productAudit', label: '商品提审' },
   { key: 'storeManagement', label: '店铺管理' },
+  { key: 'diagnostics', label: '诊断日志' },
   { key: 'settings', label: '设置' },
 ];
 
@@ -41,6 +43,7 @@ const moduleIcons: Record<DashboardModuleType, React.ReactNode> = {
   draftBox: <InboxOutlined />,
   productAudit: <AuditOutlined />,
   storeManagement: <ShopOutlined />,
+  diagnostics: <FileSearchOutlined />,
   settings: <SettingOutlined />,
 };
 
@@ -134,6 +137,7 @@ const Layout: React.FC = () => {
                     removeAccount={removeAccount}
                   />
                 )}
+                {activeModule === 'diagnostics' && <DiagnosticsPage />}
                 {activeModule === 'settings' && <SettingsPage />}
               </Suspense>
             </AntLayout.Content>

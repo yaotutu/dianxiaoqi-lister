@@ -1,3 +1,4 @@
+import type { DiagnosticEntry } from '../../shared/diagnostic-log';
 import type { ShopScope } from '../../shared/shop-binding';
 import type { ListingSourceSyncRecord } from '../../shared/listing-source';
 import type { ProductCatalogSubmission } from '../../shared/product-catalog';
@@ -111,6 +112,7 @@ export class ExtensionDb extends Dexie {
 
   listingSourceSync!: Table<ListingSourceSyncRecord, [string, string]>;
   productCatalogOutbox!: Table<ProductCatalogSubmission, string>;
+  diagnosticLogs!: Table<DiagnosticEntry, number>;
   productAuditRuns!: Table<ProductAuditRun, string>;
 
   constructor() {
@@ -141,6 +143,7 @@ export class ExtensionDb extends Dexie {
       shopBackupTasks: '[baseUrl+userId+appId], nextAt',
     });
     this.version(6).stores({ shopBackupTasks: null });
+    this.version(7).stores({ diagnosticLogs: '++id, timestamp' });
   }
 }
 

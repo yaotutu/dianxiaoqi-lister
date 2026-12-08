@@ -1,3 +1,4 @@
+import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
 import type { ProductCatalogPageResult } from './product-catalog';
@@ -49,6 +50,7 @@ import type {
 } from './types';
 
 export interface RuntimeChannels {
+  'diagnostics:list': { args: [filter: DiagnosticFilter]; result: DiagnosticEntry[] };
   'accounts:refresh': { args: []; result: void };
   'accounts:localShops': { args: []; result: { userId: string; scope: string; shops: { id: string; name: string; appId: string }[] } };
   'accounts:syncStatus': { args: []; result: ShopSyncStatus };

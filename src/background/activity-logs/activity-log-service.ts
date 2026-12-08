@@ -6,7 +6,7 @@ import type {
   ActivityLogLevel,
   ActivityLogSummary,
 } from '../../shared/activity-log';
-import { writeActivityConsoleLog } from '../logging/console-log-sink.ts';
+import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
 
 type ActivityRecordInput = Omit<ActivityLogInput, 'event' | 'level'> & { level?: ActivityLogLevel };
 export type ActivityRecorderInput = Pick<ActivityLogInput, 'title' | 'detail' | 'summary' | 'error' | 'notification' | 'metadata'> & {
@@ -48,8 +48,11 @@ export async function recordActivity(input: ActivityLogInput): Promise<ActivityL
     detail,
   };
 
-  // 保留当前开发诊断，不再写入历史记录、生成通知或广播日志。
-  await Promise.allSettled([writeActivityConsoleLog(entry)]);
+  // 活动事件复用统一日志。详细业务字段由诊断模块筛选，通知文本和错误原文留在原调用方。
+  const logger = createDiagnosticLogger({ domain: entry.domain, component: 'activity', accountId: entry.accountId });
+  const write = entry.level === 'error' ? logger.error : entry.level === 'warning' ? logger.warn : logger.info;
+  await write(entry.title, { ...entry.metadata, runId: entry.runId, taskId: entry.taskId,
+    outcome: entry.event, errcode: entry.error?.code });
 
   return entry;
 }

@@ -1,3 +1,4 @@
+import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
 import Dexie from 'dexie';
 import type { ProductAuditRun, ProductAuditRunItem } from '../../shared/product-audit.ts';
 import type { DraftProduct, ProductCopyPublicationAction } from '../../shared/types.ts';
@@ -143,6 +144,10 @@ export async function listAuditRuns(accountId: string): Promise<ProductAuditRun[
 async function logRunItem(run: ProductAuditRun, item: ProductAuditRunItem): Promise<void> {
   run.items.push({ timestamp: Date.now(), ...item });
   await saveRun(run);
+  const logger = createDiagnosticLogger({ domain: 'productAudit', component: 'audit-run', accountId: run.accountId });
+  const write = item.outcome === 'failed' || item.outcome === 'unconfirmed' ? logger.warn : logger.info;
+  await write('提审批次处理结果', { runId: run.id, productId: item.productId, editStatus: item.editStatus,
+    operation: item.operation ?? 'submit', outcome: item.outcome });
 }
 
 function asInterrupted(run: ProductAuditRun): ProductAuditRun {

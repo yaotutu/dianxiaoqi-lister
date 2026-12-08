@@ -1,3 +1,4 @@
+import type { DiagnosticFilter } from './diagnostic-log';
 /** 上货工作台的类型化 IPC 调用和事件订阅。 */
 import type { DraftBoxFilter } from './draft-box';
 import type {
@@ -73,6 +74,7 @@ export const extensionApi = {
     stop: (accountId: string, runId: string) => invoke('productAudit:stop', accountId, runId),
     onChanged: (callback: (event: { accountId: string }) => void) => onRuntimeEvent('productAudit:changed', callback),
   },
+  diagnostics: { list: (filter: DiagnosticFilter) => invoke('diagnostics:list', filter) },
   accounts: {
     refresh: () => invoke('accounts:refresh'),
     localShops: () => invoke('accounts:localShops'),

@@ -59,6 +59,7 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
         await extensionDb.productCopyRecords.put(listing);
         await extensionDb.productCatalogOutbox.add(task);
       });
+      await logger.info('采集已保存并加入云商品队列', { productId: id, taskId: task.taskId });
       wakeCatalogSync();
       return listing;
     }
@@ -67,6 +68,7 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
     logger.warn('无法保存商品同步任务', { id });
   }
   await extensionDb.productCopyRecords.put(listing);
+  await logger.info('采集已保存到本机', { productId: id });
   return listing;
 }
 

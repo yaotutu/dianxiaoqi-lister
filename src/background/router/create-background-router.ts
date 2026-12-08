@@ -1,3 +1,5 @@
+import { listDiagnosticEntries } from '../logging/diagnostic-log-store';
+import type { DiagnosticFilter } from '../../shared/diagnostic-log';
 /** 工作台的运行时路由表，各功能通过独立 handler 注册。 */
 import { createDraftBoxRuntimeHandlers } from '../runtime-handlers/draft-box-handlers';
 import { createProductAuditRuntimeHandlers } from '../runtime-handlers/product-audit-handlers';
@@ -12,6 +14,7 @@ import { createWxCategoryDataRuntimeHandlers } from '../runtime-handlers/wx-cate
 import { createRuntimeRouter, type RuntimeFeatureMap, type RuntimeRouter } from './runtime-router';
 
 const FEATURE_CHANNELS = {
+  'diagnostics:list': null,
   'accounts:list': null,
   'accounts:refresh': null,
   'accounts:localShops': null,
@@ -96,6 +99,10 @@ interface CreateBackgroundRouterOptions {
  */
 export function createBackgroundRouter(options: CreateBackgroundRouterOptions): RuntimeRouter {
   return createRuntimeRouter({
+    'diagnostics:list': async ([filter], sender) => {
+      if (sender?.url !== chrome.runtime.getURL('/dashboard.html')) throw new Error('仅工作台可读取诊断日志');
+      return listDiagnosticEntries((filter ?? {}) as DiagnosticFilter);
+    },
     ...createAccountRuntimeHandlers(),
     ...createProductRuntimeHandlers(),
     ...createDraftBoxRuntimeHandlers(),

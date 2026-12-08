@@ -1,3 +1,4 @@
+import type { PublishingImageLimits } from './settings.ts';
 // Shared types across main process, preload, and renderer
 
 export interface Config {
@@ -735,6 +736,7 @@ export interface ProductCopyPricingSettings {
 }
 
 export interface ProductCopyContentSettings {
+  platformImageLimits?: PublishingImageLimits;
   titlePrefix: string;
   titleSuffix: string;
   mainImageSkipFirst: number;

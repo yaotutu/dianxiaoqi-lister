@@ -431,3 +431,31 @@ test('uses only eligible source prices for both SKU images and draft payloads', 
   });
   assert.deepEqual(request.skus.map(sku => sku.sale_price), [840]);
 });
+
+test('uses the same image limits for upload and draft mapping without changing source images', () => {
+  const listing = sampleListing();
+  listing.images.main = Array.from({ length: 10 }, (_, index) => `https://img.alicdn.com/main-${index}.jpg`);
+  listing.images.detail = Array.from({ length: 72 }, (_, index) => `https://img.alicdn.com/detail-${index}.jpg`);
+
+  for (const [content, expectedMain, expectedDetail] of [
+    [undefined, 9, 50],
+    [{
+      titlePrefix: '', titleSuffix: '', mainImageSkipFirst: 0, mainImageSkipLast: 0,
+      detailImageSkipFirst: 0, detailImageSkipLast: 0, platformImageLimits: { main: 4, detail: 60 },
+    }, 4, 60],
+  ] as const) {
+    const urls = collectWxDraftSourceImages(listing, { content });
+    const uploadedImages = new Map(urls.map((url, index) => [url, `https://mmecimage.cn/p/uploaded-${index}.jpg`]));
+    const request = mapProductCopyRecordToWxAddProductRequest(listing, {
+      catIds: ['10000111', '10000113', '6091'],
+      expressTemplateId: '47428464001',
+      afterSaleAddressId: '123456',
+      uploadedImages,
+      content,
+    });
+    assert.equal(request.head_imgs.length, expectedMain);
+    assert.equal(request.desc_info?.imgs?.length, expectedDetail);
+    assert.deepEqual(request.desc_info?.imgs, listing.images.detail.slice(0, expectedDetail).map(url => uploadedImages.get(url)));
+    assert.equal(listing.images.detail.length, 72);
+  }
+});

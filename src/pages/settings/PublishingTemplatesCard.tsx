@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER } from '../../shared/product-copy-pricing';
-import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, type PublishingTemplateItem } from '../../shared/settings';
+import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, WX_SHOP_IMAGE_LIMITS, type PublishingTemplateItem } from '../../shared/settings';
 
 interface TemplateFormValues {
   name: string;
+  platform: 'wxshop';
+  mainImageLimit?: number | null;
+  detailImageLimit?: number | null;
   priceMultiplier: number;
   minSkuPriceYuan: number;
   autoApplyCategory: boolean;
@@ -39,6 +42,7 @@ export default function PublishingTemplatesCard() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<TemplateFormValues>();
   const [editing, setEditing] = useState<PublishingTemplateItem | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
   const settingsQuery = useQuery({
@@ -63,12 +67,16 @@ export default function PublishingTemplatesCard() {
     setEditing(null);
     form.setFieldsValue({
       name: '',
+      platform: 'wxshop',
+      mainImageLimit: null,
+      detailImageLimit: null,
       priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
       minSkuPriceYuan: 0,
       autoApplyCategory: true,
       maxCategoryDepositYuan: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN / 100,
       isDefault: templates.length === 0,
     });
+    setAdvancedOpen(false);
     setModalOpen(true);
   }
 
@@ -76,12 +84,16 @@ export default function PublishingTemplatesCard() {
     setEditing(item);
     form.setFieldsValue({
       name: item.name,
+      platform: item.platform ?? 'wxshop',
+      mainImageLimit: item.imageLimits?.main ?? null,
+      detailImageLimit: item.imageLimits?.detail ?? null,
       priceMultiplier: item.priceMultiplier,
       minSkuPriceYuan: (item.minSkuPriceFen ?? 0) / 100,
       autoApplyCategory: item.autoApplyCategory !== false,
       maxCategoryDepositYuan: (item.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN) / 100,
       isDefault: item.isDefault,
     });
+    setAdvancedOpen(false);
     setModalOpen(true);
   }
 
@@ -89,6 +101,8 @@ export default function PublishingTemplatesCard() {
     const copy: PublishingTemplateItem = {
       id: crypto.randomUUID(),
       name: `${item.name} 副本`.slice(0, 40),
+      platform: item.platform,
+      imageLimits: item.imageLimits,
       priceMultiplier: item.priceMultiplier,
       minSkuPriceFen: item.minSkuPriceFen,
       autoApplyCategory: item.autoApplyCategory,
@@ -126,6 +140,8 @@ export default function PublishingTemplatesCard() {
     const nextItem: PublishingTemplateItem = {
       id: editing?.id ?? crypto.randomUUID(),
       name: trimmedName,
+      platform: values.platform,
+      imageLimits: { main: values.mainImageLimit ?? undefined, detail: values.detailImageLimit ?? undefined },
       priceMultiplier: values.priceMultiplier,
       minSkuPriceFen: values.minSkuPriceYuan ? Math.round(values.minSkuPriceYuan * 100) : undefined,
       autoApplyCategory: values.autoApplyCategory,
@@ -218,6 +234,14 @@ export default function PublishingTemplatesCard() {
         title={editing ? '编辑上架模板' : '新建上架模板'}
         open={modalOpen}
         forceRender
+        style={{ top: 16, paddingBottom: 16 }}
+        styles={{
+          // 高级设置展开后只滚动表单，标题和保存按钮始终留在弹窗内。
+          container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
+          header: { flexShrink: 0 },
+          body: { minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' },
+          footer: { flexShrink: 0 },
+        }}
         okText="保存"
         cancelText="取消"
         confirmLoading={saveTemplatesMutation.isPending}
@@ -233,6 +257,7 @@ export default function PublishingTemplatesCard() {
           form={form}
           layout="vertical"
           onFinish={values => void handleModalSubmit(values)}
+          onFinishFailed={() => setAdvancedOpen(true)}
         >
           <Form.Item
             name="name"
@@ -243,6 +268,9 @@ export default function PublishingTemplatesCard() {
             ]}
           >
             <Input placeholder="例如：高利润模板 / 常规引流模板" />
+          </Form.Item>
+          <Form.Item name="platform" label="适用平台" rules={[{ required: true }]}>
+            <Select options={[{ value: 'wxshop', label: '微信小店' }]} />
           </Form.Item>
           <Form.Item
             name="priceMultiplier"
@@ -259,14 +287,33 @@ export default function PublishingTemplatesCard() {
           >
             <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
-            extra="超过上限的商品会跳过，插件不会缴纳保证金。"
-            rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的保证金上限' }]}>
-            <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item name="autoApplyCategory" valuePropName="checked">
-            <Checkbox>自动申请类目</Checkbox>
-          </Form.Item>
+          <Button type="link" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(open => !open)}>
+            {advancedOpen ? '收起高级设置' : '高级设置'}
+          </Button>
+          <div hidden={!advancedOpen}>
+            <Alert type="info" title="建议保留平台默认值。平台规则变更时可手动调整，实际能否上架以平台校验为准。" />
+            {([
+              { field: 'mainImageLimit', label: '主图上限', recommended: WX_SHOP_IMAGE_LIMITS.main, min: 3 },
+              { field: 'detailImageLimit', label: '详情图上限', recommended: WX_SHOP_IMAGE_LIMITS.detail, min: 1 },
+            ] as const).map(({ field, label, recommended, min }) => (
+              <Form.Item key={field} label={label} extra={`微信小店预设 ${recommended} 张，留空时跟随预设。`}>
+                <Space.Compact style={{ width: '100%' }}>
+                  <Form.Item name={field} noStyle rules={[{ type: 'integer', min, message: `请输入不小于 ${min} 的整数` }]}>
+                    <InputNumber min={min} precision={0} placeholder={String(recommended)} style={{ flex: 1, minWidth: 0 }} />
+                  </Form.Item>
+                  <Button onClick={() => form.setFieldValue(field, null)}>恢复默认</Button>
+                </Space.Compact>
+              </Form.Item>
+            ))}
+            <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
+              extra="超过上限的商品会跳过，插件不会缴纳保证金。"
+              rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的保证金上限' }]}>
+              <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="autoApplyCategory" valuePropName="checked">
+              <Checkbox>自动申请类目</Checkbox>
+            </Form.Item>
+          </div>
           <Form.Item name="isDefault" valuePropName="checked">
             <Checkbox disabled={Boolean(editing?.isDefault)}>
               设为默认模板（上架时自动优先选中）

@@ -24,9 +24,10 @@ import {
 } from '../store/product-copy-created-product-repository.ts';
 import { addProductCopySourceBinding, setProductSources } from '../store/product-source-repository.ts';
 import {
-  collectWxDraftSourceImages,
   mapProductCopyRecordToWxAddProductRequest,
 } from './product-copy-wx-draft-mapper.ts';
+import { selectProductCopyListingImages } from '../../shared/product-copy-image-upload-plan.ts';
+import { WX_SHOP_IMAGE_LIMITS } from '../../shared/settings.ts';
 import { reconcileWxDraftSkuPrices } from './product-copy-wx-draft-reconciliation.ts';
 import { generateRuleDrivenWxProductAttributes, type RuleDrivenAttributeFacts } from './product-copy-wx-attribute-ai-service.ts';
 import {
@@ -221,20 +222,13 @@ async function uploadCopyRecordImages(
   listing: ProductCopyRecord,
   input: CreateWxDraftBoxProductPrepareInput,
   client: WxShopListingClient,
+  selectedImages: ReturnType<typeof selectProductCopyListingImages>,
   dependencies: Pick<WxDraftBoxProductDependencies, 'downloadImage' | 'onProgress'>,
   logger = createDiagnosticLogger({ domain: 'productCopy', component: 'WxDraftPrepare' }),
 ): Promise<Map<string, string>> {
-  const sourceImages = collectWxDraftSourceImages(listing, {
-    pricing: input.pricing,
-    content: input.content,
-    sku: input.sku,
-  });
-  logger.info('开始上传微信小店商品图片', {
-    copyId: listing.id,
-    imageCount: sourceImages.length,
-  });
   return uploadWxDraftSourceImages(listing, client, {
     logger,
+    selectedImages,
     pricing: input.pricing,
     content: input.content,
     sku: input.sku,
@@ -447,7 +441,11 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
       expressTemplateId: defaults.expressTemplateId,
     };
     dependencies.onTemplateResolved?.(template);
-    const uploadedImages = await uploadCopyRecordImages(listing, input, client, dependencies, logger);
+    const selectedImages = selectProductCopyListingImages(listing, input.content);
+    if (selectedImages.main.length < 3) throw new Error('微信小店商品主图至少需要 3 张');
+    const limits = input.content?.platformImageLimits ?? WX_SHOP_IMAGE_LIMITS;
+    dependencies.onProgress?.(`微信小店选图：主图 ${selectedImages.main.length}/${listing.images.main.length} 张（上限 ${limits.main}），详情图 ${selectedImages.detail.length}/${listing.images.detail.length} 张（上限 ${Math.min(limits.detail, input.content?.maxDetailImages ?? limits.detail)}）`);
+    const uploadedImages = await uploadCopyRecordImages(listing, input, client, selectedImages, dependencies, logger);
     dependencies.onProgress?.(`图片上传完成（${uploadedImages.size} 张），正在组装草稿数据`);
     logger.info('开始生成微信小店新增商品请求体', {
       copyId: input.copyId,
@@ -467,6 +465,7 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
       sku: input.sku,
       attrs: attrResult.attrs,
       uploadedImages,
+      selectedImages,
     }) as WxProductDraftBoxPreparedRequest;
     const prepared = summarizePreparedRequest(input, uploadedImages.size, addProductRequest, [...attrResult.warnings, ...skuWarnings]);
 

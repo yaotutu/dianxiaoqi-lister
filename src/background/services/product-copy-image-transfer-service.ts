@@ -6,9 +6,12 @@ import type {
 } from '../../shared/types.ts';
 import {
   buildProductCopyImageUploadPlan,
+  type selectProductCopyListingImages,
   type ProductCopyImageUploadPlanSource,
 } from '../../shared/product-copy-image-upload-plan.ts';
 import type { WxShopListingClient } from '../wxshop/listing/types.ts';
+import { getCloudProduct, hasCatalogImageIndex, readCatalogImage } from './product-catalog-client.ts';
+import { readProductCopyImage, writeProductCopyImage } from './product-copy-image-opfs.ts';
 
 type ImageTransferLogger = Record<'info' | 'warn' | 'error', (message: string, ...args: unknown[]) => void | Promise<void>>;
 
@@ -24,6 +27,7 @@ export interface ProductCopyImageDownloadResult {
 
 export interface ProductCopyImageDownloadDependencies {
   fetch?: typeof fetch;
+  maxBytes?: number;
 }
 
 export interface UploadWxDraftSourceImagesOptions {
@@ -33,6 +37,8 @@ export interface UploadWxDraftSourceImagesOptions {
   content?: ProductCopyContentSettings;
   sku?: ProductCopySkuSettings;
   downloadImage?: (source: WxDraftImageUploadSource) => Promise<ProductCopyImageDownloadResult>;
+  selectedImages?: ReturnType<typeof selectProductCopyListingImages>;
+  readLocalImage?: typeof readProductCopyImage;
 }
 
 export function buildWxDraftImageUploadSources(
@@ -97,6 +103,7 @@ export async function downloadProductCopyImage(
       const response = await fetchImage(candidate, {
         method: 'GET',
         credentials: 'include',
+        signal: AbortSignal.timeout(12_000),
       });
       if (!response.ok) {
         failures.push(`${candidate} HTTP ${response.status}`);
@@ -109,7 +116,16 @@ export async function downloadProductCopyImage(
         continue;
       }
 
+      if (dependencies.maxBytes && Number(response.headers.get('content-length')) > dependencies.maxBytes) {
+        await response.body?.cancel();
+        failures.push(`${candidate} 图片超过本地归档大小限制`);
+        continue;
+      }
       const data = await response.arrayBuffer();
+      if (dependencies.maxBytes && data.byteLength > dependencies.maxBytes) {
+        failures.push(`${candidate} 图片超过本地归档大小限制`);
+        continue;
+      }
       if (data.byteLength === 0) {
         failures.push(`${candidate} 图片内容为空`);
         continue;
@@ -128,6 +144,25 @@ export async function downloadProductCopyImage(
   }
 
   throw new Error(`图片下载失败：${failures.join('；') || source.sourceUrl}`);
+}
+
+/** 采集归档覆盖原始主图、详情图和 SKU 图，独立于上架模板的筛选。 */
+export async function archiveProductCopyImages(listing: ProductCopyRecord, logger: ImageTransferLogger): Promise<void> {
+  const urls = new Set([...listing.images.main, ...listing.images.detail, ...listing.sku.matrix.flatMap(sku => sku.imageUrl ? [sku.imageUrl] : [])]);
+  for (const sourceUrl of urls) {
+    try {
+      const candidate = new URL(sourceUrl.startsWith('//') ? `https:${sourceUrl}` : sourceUrl.replace(/^http:/iu, 'https:'));
+      // 后台自动下载仅访问采集图片所用的淘宝 CDN。
+      if (candidate.protocol !== 'https:' || !/\.(alicdn\.com|taobaocdn\.com|tbcdn\.cn)$/u.test(candidate.hostname)) continue;
+      if (await readProductCopyImage(sourceUrl)) continue;
+      const result = await downloadProductCopyImage({
+        sourceUrl, role: 'unknown', candidates: [...new Set([normalizeWxUploadUrl(candidate.href), candidate.href])],
+      }, { maxBytes: 10 * 1024 * 1024 });
+      await writeProductCopyImage(sourceUrl, new Blob([result.data], { type: result.mimeType }));
+    } catch (error) {
+      await logger.warn('本地归档商品图片失败', { copyId: listing.id, sourceUrl, error: errorMessage(error, '图片归档失败') });
+    }
+  }
 }
 
 async function resolveUploadCandidateUrls(
@@ -194,12 +229,22 @@ export async function uploadWxDraftSourceImages(
   options: UploadWxDraftSourceImagesOptions = {},
 ): Promise<Map<string, string>> {
   const uploadedImages = new Map<string, string>();
-  const sources = buildWxDraftImageUploadSources(listing, {
+  const sources = buildProductCopyImageUploadPlan(listing, {
     pricing: options.pricing,
     content: options.content,
     sku: options.sku,
-  });
+  }, options.selectedImages);
   const downloadImage = options.downloadImage || (source => downloadProductCopyImage(source));
+  const readLocalImage = options.readLocalImage ?? readProductCopyImage;
+  let cloudProduct: Promise<ProductCopyRecord | undefined> | undefined;
+  async function readCloudImage(sourceUrl: string) {
+    // 本地商品也可能有云归档。一次上架至多查询一次索引，按当前账号权限读取。
+    cloudProduct ??= hasCatalogImageIndex(listing)
+      ? Promise.resolve(listing)
+      : getCloudProduct(listing.id).catch(() => undefined);
+    const product = await cloudProduct;
+    return product ? readCatalogImage(product, sourceUrl) : undefined;
+  }
   options.logger?.info('开始本地校验并上传微信小店商品图片', {
     copyId: listing.id,
     imageCount: sources.length,
@@ -208,6 +253,32 @@ export async function uploadWxDraftSourceImages(
   for (const [index, source] of sources.entries()) {
     options.onProgress?.(`正在检查并上传第 ${index + 1}/${sources.length} 张图片`);
     try {
+      if (client.uploadImageFile) {
+        // 优先使用已经持久化的文件，逐个尝试 OPFS、云归档，再走原链接。
+        const archives = [
+          { name: '本机', read: () => readLocalImage(source.sourceUrl) },
+          { name: '云端', read: () => readCloudImage(source.sourceUrl) },
+        ];
+        for (const archive of archives) {
+          try {
+            const image = await archive.read();
+            if (!image?.size) continue;
+            const uploaded = await client.uploadImageFile(image, filenameForImage(source, image.type));
+            uploadedImages.set(source.sourceUrl, uploaded.imgUrl);
+            options.onProgress?.(`第 ${index + 1}/${sources.length} 张图片上传完成`);
+            options.logger?.info(`商品图片使用${archive.name}归档上传完成`, {
+              copyId: listing.id, imageIndex: index + 1, sourceUrl: source.sourceUrl,
+            });
+            break;
+          } catch (error) {
+            options.logger?.warn(`${archive.name}归档图片上传失败，尝试其他来源`, {
+              copyId: listing.id, imageIndex: index + 1, sourceUrl: source.sourceUrl,
+              error: errorMessage(error, '归档图片上传失败'),
+            });
+          }
+        }
+        if (uploadedImages.has(source.sourceUrl)) continue;
+      }
       const candidateResult = await resolveUploadCandidateUrls(source, downloadImage, options.logger);
       const { uploaded, uploadUrl } = await uploadImageByCandidateUrls(
         client,

@@ -74,7 +74,13 @@ export interface WishopServerConnectionTestResult {
 }
 
 /** 全局共享的上架模板项（所有店铺共用，至少保留 1 个默认模板）。 */
+/** 上架预设集中定义，模板只保存用户显式填写的覆盖值。 */
+export const WX_SHOP_IMAGE_LIMITS = { main: 9, detail: 50 } as const;
+export type PublishingImageLimits = { main: number; detail: number };
+
 export interface PublishingTemplateItem {
+  platform?: 'wxshop';
+  imageLimits?: Partial<PublishingImageLimits>;
   id: string;
   name: string;
   priceMultiplier: number;
@@ -175,6 +181,7 @@ export const DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN = 200_000;
 export const DEFAULT_PUBLISHING_TEMPLATE: PublishingTemplateItem = {
   id: 'default',
   name: '默认模板',
+  platform: 'wxshop',
   autoApplyCategory: true,
   maxCategoryDepositFen: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN,
   priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
@@ -323,6 +330,10 @@ export function normalizeWishopServerSettings(input?: Partial<WishopServerSettin
 }
 
 /** 归一化全局上架模板列表：过滤非法项、按 ID 去重、兜底默认模板并保证仅有一个默认项。 */
+function normalizePublishingImageLimit(value: unknown, min: number): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min ? value : undefined;
+}
+
 export function normalizePublishingTemplates(input?: unknown): PublishingTemplateItem[] {
   const rawList = Array.isArray(input) ? input : [];
   const seenIds = new Set<string>();
@@ -346,6 +357,11 @@ export function normalizePublishingTemplates(input?: unknown): PublishingTemplat
     normalized.push({
       id,
       name,
+      platform: 'wxshop',
+      imageLimits: {
+        main: normalizePublishingImageLimit(item.imageLimits?.main, 3),
+        detail: normalizePublishingImageLimit(item.imageLimits?.detail, 1),
+      },
       priceMultiplier: Math.round(priceMultiplier * 1000) / 1000,
       minSkuPriceFen: Number.isSafeInteger(item.minSkuPriceFen) && Number(item.minSkuPriceFen) > 0
         ? item.minSkuPriceFen : undefined,

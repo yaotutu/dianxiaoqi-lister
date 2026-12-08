@@ -12,13 +12,10 @@ import type {
   WxShopAddProductRequest,
   WxShopAddProductSku,
 } from '../wxshop/listing/types.ts';
-import { collectProductCopyUploadSourceImages } from '../../shared/product-copy-image-upload-plan.ts';
+import { collectProductCopyUploadSourceImages, selectProductCopyListingImages } from '../../shared/product-copy-image-upload-plan.ts';
 
 const WX_TITLE_MAX_LENGTH = 60;
 const WX_SHORT_TITLE_MAX_LENGTH = 20;
-const WX_HEAD_IMAGE_MIN_COUNT = 3;
-const WX_HEAD_IMAGE_MAX_COUNT = 9;
-const WX_DETAIL_IMAGE_MAX_COUNT = 80;
 const DEFAULT_WX_STOCK_NUM = 999;
 const DEFAULT_BRAND_ID = '2100000000';
 const WX_CATEGORY_MIN_DEPTH = 3;
@@ -35,6 +32,7 @@ export interface ProductCopyWxDraftMappingOptions {
   content?: ProductCopyContentSettings;
   sku?: ProductCopySkuSettings;
   attrs?: WxProductDraftAttribute[];
+  selectedImages?: ReturnType<typeof selectProductCopyListingImages>;
   uploadedImages: Map<string, string> | Record<string, string>;
 }
 
@@ -60,10 +58,6 @@ function normalizeWxText(value: string): string {
 
 function truncateText(value: string, maxLength: number): string {
   return Array.from(normalizeText(value)).slice(0, maxLength).join('');
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return Array.from(new Set(values.map(value => value.trim()).filter(Boolean)));
 }
 
 function lookupUploadedImage(uploadedImages: Map<string, string> | Record<string, string>, sourceUrl: string): string {
@@ -167,43 +161,6 @@ function normalizeSkuSettings(defaultStockNum?: number, settings?: ProductCopySk
   };
 }
 
-function normalizeImageCount(value: number | undefined): number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
-}
-
-function selectImages(
-  sourceImages: string[],
-  options: {
-    skipFirst?: number;
-    skipLast?: number;
-    max?: number;
-  },
-): string[] {
-  const unique = uniqueStrings(sourceImages);
-  const skipFirst = normalizeImageCount(options.skipFirst);
-  const skipLast = normalizeImageCount(options.skipLast);
-  const end = skipLast > 0 ? Math.max(skipFirst, unique.length - skipLast) : unique.length;
-  const selected = unique.slice(skipFirst, end);
-  return options.max === undefined ? selected : selected.slice(0, Math.max(0, options.max));
-}
-
-function resolveMainSourceImages(listing: ProductCopyRecord, content?: ProductCopyContentSettings): string[] {
-  return selectImages(listing.images.main, {
-    skipFirst: content?.mainImageSkipFirst,
-    skipLast: content?.mainImageSkipLast,
-    max: WX_HEAD_IMAGE_MAX_COUNT,
-  });
-}
-
-function resolveDetailSourceImages(listing: ProductCopyRecord, mainSourceImages: string[], content?: ProductCopyContentSettings): string[] {
-  const mainImageSet = new Set(mainSourceImages);
-  return selectImages(listing.images.detail, {
-    skipFirst: content?.detailImageSkipFirst,
-    skipLast: content?.detailImageSkipLast,
-    max: content?.maxDetailImages ?? WX_DETAIL_IMAGE_MAX_COUNT,
-  }).filter(url => !mainImageSet.has(url)).slice(0, WX_DETAIL_IMAGE_MAX_COUNT);
-}
-
 function normalizePricing(settings?: ProductCopyPricingSettings): ProductCopyPricingSettings {
   return {
     multiplier: Number.isFinite(settings?.multiplier) && Number(settings?.multiplier) > 0 ? Number(settings?.multiplier) : 1,
@@ -232,31 +189,6 @@ function buildTitle(listing: ProductCopyRecord, content?: ProductCopyContentSett
   const sourceTitle = listing.title || listing.identity.itemId;
   const title = normalizeWxText(`${content?.titlePrefix || ''}${sourceTitle}${content?.titleSuffix || ''}`);
   return truncateText(title, WX_TITLE_MAX_LENGTH);
-}
-
-function resolveMainImagesWithSettings(
-  listing: ProductCopyRecord,
-  uploadedImages: ProductCopyWxDraftMappingOptions['uploadedImages'],
-  content?: ProductCopyContentSettings,
-): { sourceImages: string[]; uploadedImages: string[] } {
-  const sourceImages = resolveMainSourceImages(listing, content);
-  if (sourceImages.length < WX_HEAD_IMAGE_MIN_COUNT) {
-    throw new Error('微信小店商品主图至少需要 3 张');
-  }
-  return {
-    sourceImages,
-    uploadedImages: sourceImages.map(url => lookupUploadedImage(uploadedImages, url)),
-  };
-}
-
-function resolveDetailImagesWithSettings(
-  listing: ProductCopyRecord,
-  mainSourceImages: string[],
-  uploadedImages: ProductCopyWxDraftMappingOptions['uploadedImages'],
-  content?: ProductCopyContentSettings,
-): string[] {
-  return resolveDetailSourceImages(listing, mainSourceImages, content)
-    .map(url => lookupUploadedImage(uploadedImages, url));
 }
 
 function skuStockNum(sku: TaobaoProductSkuMatrixItem, defaultStockNum: number): number {
@@ -356,12 +288,10 @@ export function mapProductCopyRecordToWxAddProductRequest(
   const expressTemplateId = normalizeRequiredText(options.expressTemplateId, '运费模板 ID');
   const afterSaleAddressId = normalizeRequiredNumericId(options.afterSaleAddressId, '售后地址 ID');
   const skuSettings = normalizeSkuSettings(options.defaultStockNum, options.sku);
-  const { sourceImages: mainSourceImages, uploadedImages: headImgs } = resolveMainImagesWithSettings(
-    listing,
-    options.uploadedImages,
-    options.content,
-  );
-  const detailImgs = resolveDetailImagesWithSettings(listing, mainSourceImages, options.uploadedImages, options.content);
+  const images = options.selectedImages ?? selectProductCopyListingImages(listing, options.content);
+  if (images.main.length < 3) throw new Error('微信小店商品主图至少需要 3 张');
+  const headImgs = images.main.map(url => lookupUploadedImage(options.uploadedImages, url));
+  const detailImgs = images.detail.map(url => lookupUploadedImage(options.uploadedImages, url));
   const resolvedDetailImgs = detailImgs.length > 0 ? detailImgs : [headImgs[0]];
   const attrs = buildOverrideAttrs(options.attrs) ?? buildAttrs(listing);
   const request: WxShopAddProductRequest = {

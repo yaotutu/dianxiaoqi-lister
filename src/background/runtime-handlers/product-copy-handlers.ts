@@ -20,12 +20,12 @@ import type {
 import type { RuntimeHandlerMap } from '../router/runtime-router.ts';
 import { getProductCopyCreatedProduct, listCreatedProductsForCopy, listProductCopyCreatedProducts } from '../store/product-copy-created-product-repository.ts';
 import {
-  bindProductPublishingFreightTemplate,
   getProductCopyDefaultSettings,
   requireProductPublishingTemplate,
   saveProductCopyOptions,
   saveProductPublishingTemplate,
 } from '../store/product-copy-default-settings-repository.ts';
+import { bindCloudFreightTemplate } from '../services/shop-binding-service.ts';
 import {
   completeProductCopySession,
   failProductCopySession,
@@ -69,6 +69,8 @@ async function withConfirmedTemplate(input: CreateWxDraftBoxProductInput): Promi
     ...input,
     expressTemplateId: settings.expressTemplateId,
     pricing: { ...(input.pricing ?? settings.pricing), multiplier: settings.pricing.multiplier },
+    content: { ...(input.content ?? settings.content), platformImageLimits: settings.content.platformImageLimits },
+    sku: { ...(input.sku ?? settings.sku), minSkuPriceFen: settings.sku.minSkuPriceFen },
   };
 }
 
@@ -110,7 +112,7 @@ export function createProductCopyRuntimeHandlers(
       const templates = await listProductPublishingFreightTemplates(accountId);
       const template = templates.find(option => option.templateId === templateId);
       if (!template) throw new Error('该运费模板不属于这家店铺或已失效');
-      return bindProductPublishingFreightTemplate(accountId, template.templateId, template.name);
+      return bindCloudFreightTemplate(accountId, template.templateId, template.name);
     },
     async 'productCopy:savePublishingTemplate'([accountId, template]) {
       if (typeof accountId !== 'string') throw new Error('请选择目标店铺');
@@ -254,6 +256,8 @@ export function createProductCopyRuntimeHandlers(
         return createWxDraftBoxProductFromCopyRecord({
           ...input, expressTemplateId: settings.expressTemplateId,
           pricing: { ...(input.pricing ?? settings.pricing), multiplier: settings.pricing.multiplier },
+          content: { ...(input.content ?? settings.content), platformImageLimits: settings.content.platformImageLimits },
+          sku: { ...(input.sku ?? settings.sku), minSkuPriceFen: settings.sku.minSkuPriceFen },
         }, { onProgress, onTemplateResolved, resolveAttributes: resolveWishopAttributes });
       });
     },

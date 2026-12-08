@@ -136,6 +136,7 @@ export interface WxShopListingClient {
   getMerchantAddressIds(): Promise<string[]>;
   getMerchantAddressDetail(addressId: string): Promise<WxShopMerchantAddressDetail>;
   uploadImageByUrl(imgUrl: string): Promise<WxShopProductImageUploadResult>;
+  uploadImageFile?(image: Blob, filename: string): Promise<WxShopProductImageUploadResult>;
   addProduct(input: WxShopAddProductRequest): Promise<WxShopAddProductResult>;
   submitProductAudit(productId: string): Promise<ListingResult>;
   getAuditQuota(): Promise<QuotaResult>;

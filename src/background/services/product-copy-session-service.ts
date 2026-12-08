@@ -20,6 +20,10 @@ import {
 } from '../store/product-copy-record-repository.ts';
 import { activateTaobaoWorkTab, reserveTaobaoWorkPage, restoreTaobaoTaskWorkTab } from '../taobao-workspace/work-tab-service.ts';
 import { enrichTaobaoProductSnapshotWithItemcat } from './taobao-itemcat-lookup.ts';
+import { archiveProductCopyImages } from './product-copy-image-transfer-service.ts';
+import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
+
+const imageArchiveLogger = createDiagnosticLogger({ domain: 'productCopy', component: 'image-opfs' });
 
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const sessions = new Map<string, ProductCopySession>();
@@ -284,7 +288,10 @@ export async function resolveProductCopyChallenge(sessionId: string): Promise<Pr
 
 async function persistProductSnapshot(snapshot: TaobaoProductSnapshot): Promise<ProductCopyRecord> {
   const enriched = await enrichTaobaoProductSnapshotWithItemcat(snapshot);
-  return saveProductCopyRecord(toProductCopyRecord(enriched));
+  const listing = await saveProductCopyRecord(toProductCopyRecord(enriched));
+  // 商品资料先保存，图片下载在后台继续，个别图片失败不会中断采集。
+  void archiveProductCopyImages(listing, imageArchiveLogger).catch(() => {});
+  return listing;
 }
 
 export async function saveCurrentPageProductCopy(

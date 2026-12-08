@@ -1,3 +1,4 @@
+import { WX_SHOP_IMAGE_LIMITS } from './settings.ts';
 import { selectSourceSkus } from './product-copy-sku-prices.ts';
 import type {
   ProductCopyContentSettings,
@@ -7,9 +8,6 @@ import type {
   TaobaoProductImageAsset,
   TaobaoProductImageRole,
 } from './types.ts';
-
-const WX_HEAD_IMAGE_MAX_COUNT = 9;
-const WX_DETAIL_IMAGE_MAX_COUNT = 80;
 
 export interface ProductCopyImageUploadPlanOptions {
   pricing?: ProductCopyPricingSettings;
@@ -64,7 +62,7 @@ function resolveMainSourceImages(listing: ProductCopyRecord, content?: ProductCo
   return selectImages(listing.images.main, {
     skipFirst: content?.mainImageSkipFirst,
     skipLast: content?.mainImageSkipLast,
-    max: WX_HEAD_IMAGE_MAX_COUNT,
+    max: content?.platformImageLimits?.main ?? WX_SHOP_IMAGE_LIMITS.main,
   });
 }
 
@@ -73,8 +71,9 @@ function resolveDetailSourceImages(listing: ProductCopyRecord, mainSourceImages:
   return selectImages(listing.images.detail, {
     skipFirst: content?.detailImageSkipFirst,
     skipLast: content?.detailImageSkipLast,
-    max: content?.maxDetailImages ?? WX_DETAIL_IMAGE_MAX_COUNT,
-  }).filter(url => !mainImageSet.has(url)).slice(0, WX_DETAIL_IMAGE_MAX_COUNT);
+  }).filter(url => !mainImageSet.has(url)).slice(0, Math.min(
+    content?.maxDetailImages ?? Infinity, content?.platformImageLimits?.detail ?? WX_SHOP_IMAGE_LIMITS.detail,
+  ));
 }
 
 function assetMatchesSource(asset: TaobaoProductImageAsset, sourceUrl: string): boolean {
@@ -118,16 +117,21 @@ function resolveImageCandidates(listing: ProductCopyRecord, sourceUrl: string): 
   ]);
 }
 
+/** 主图和详情图按同一份选图结果生成上传与草稿字段。 */
+export function selectProductCopyListingImages(listing: ProductCopyRecord, content?: ProductCopyContentSettings) {
+  const main = resolveMainSourceImages(listing, content);
+  return { main, detail: resolveDetailSourceImages(listing, main, content) };
+}
+
 export function collectProductCopyUploadSourceImages(
   listing: ProductCopyRecord,
   options: ProductCopyImageUploadPlanOptions = {},
+  images = selectProductCopyListingImages(listing, options.content),
 ): string[] {
-  const mainImages = resolveMainSourceImages(listing, options.content);
-  const detailImages = resolveDetailSourceImages(listing, mainImages, options.content);
   const { accepted } = selectSourceSkus(listing, options.sku?.minSkuPriceFen);
   return uniqueStrings([
-    ...mainImages,
-    ...detailImages,
+    ...images.main,
+    ...images.detail,
     ...accepted.map(item => item.sku.imageUrl).filter(Boolean),
   ]);
 }
@@ -135,8 +139,9 @@ export function collectProductCopyUploadSourceImages(
 export function buildProductCopyImageUploadPlan(
   listing: ProductCopyRecord,
   options: ProductCopyImageUploadPlanOptions = {},
+  images?: ReturnType<typeof selectProductCopyListingImages>,
 ): ProductCopyImageUploadPlanSource[] {
-  return collectProductCopyUploadSourceImages(listing, options).map(sourceUrl => ({
+  return collectProductCopyUploadSourceImages(listing, options, images).map(sourceUrl => ({
     sourceUrl,
     role: resolveImageRole(listing, sourceUrl),
     candidates: resolveImageCandidates(listing, sourceUrl),

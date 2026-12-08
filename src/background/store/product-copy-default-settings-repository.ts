@@ -1,4 +1,4 @@
-import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, type PublishingTemplateItem } from '../../shared/settings.ts';
+import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, WX_SHOP_IMAGE_LIMITS, type PublishingTemplateItem } from '../../shared/settings.ts';
 import type {
   ProductCopyContentSettings,
   ProductCopyDefaultSettings,
@@ -183,6 +183,10 @@ export async function requireProductPublishingTemplate(
     return {
       ...settings,
       expressTemplateId: settings.expressTemplateId,
+      content: { ...settings.content, platformImageLimits: {
+        main: matched.imageLimits?.main ?? WX_SHOP_IMAGE_LIMITS.main,
+        detail: matched.imageLimits?.detail ?? WX_SHOP_IMAGE_LIMITS.detail,
+      } },
       pricing: { ...settings.pricing, multiplier: matched.priceMultiplier },
       sku: { ...settings.sku, minSkuPriceFen: matched.minSkuPriceFen },
       categoryPolicy: {

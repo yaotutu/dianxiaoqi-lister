@@ -4,6 +4,13 @@ import type { ProductCopyRecord } from '../../shared/types.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
 import { extensionDb } from '../db/extension-db.ts';
 
+/** 归档索引随本次云商品读取使用，原始商品快照保持原样。 */
+const cloudImageIndexes = new WeakMap<ProductCopyRecord, Record<string, string>>();
+
+export function hasCatalogImageIndex(product: ProductCopyRecord): boolean {
+  return cloudImageIndexes.has(product);
+}
+
 export async function getCatalogConnection() {
   const { getAppSettings } = await import('../store/settings-repository.ts');
   const { wishopServer } = await getAppSettings();
@@ -59,17 +66,29 @@ export function listSharedProducts(after?: string, search?: string): Promise<Pro
 /** 每次读取详情都用当前凭据向服务端取最新版本。 */
 export async function getCloudProduct(id: string): Promise<ProductCopyRecord> {
   if (!/^(taobao|tmall):\d{1,32}$/u.test(id)) throw new Error('共享商品 ID 无效');
-  const { snapshot, updatedAt } = await readCatalog<{ snapshot: CatalogSnapshot; updatedAt: number }>(
+  const { snapshot, assets, updatedAt } = await readCatalog<{ snapshot: CatalogSnapshot; assets: Record<string, string>; updatedAt: number }>(
     `/products/${encodeURIComponent(id)}`,
   );
   const host = snapshot.identity.platform === 'tmall' ? 'detail.tmall.com' : 'item.taobao.com';
   const url = snapshot.sourceUrl || `https://${host}/item.htm?id=${snapshot.identity.itemId}`;
-  return {
+  const product: ProductCopyRecord = {
     ...snapshot, id, updatedAt, sourceUrl: url,
     identity: { ...snapshot.identity, url },
     images: { ...snapshot.images, assets: [] },
     diagnostics: { usedPageModel: false, usedDocumentFallback: false, sources: {}, warnings: snapshot.collectionWarnings ?? [] },
   };
+  cloudImageIndexes.set(product, assets);
+  return product;
+}
+
+export async function readCatalogImage(product: ProductCopyRecord, sourceUrl: string): Promise<Blob | undefined> {
+  const hash = cloudImageIndexes.get(product)?.[sourceUrl];
+  if (!hash || !/^[a-f0-9]{64}$/u.test(hash)) return;
+  const connection = await getCatalogConnection();
+  if (!connection) return;
+  const response = await requestCatalog(connection, `/assets/${hash}`);
+  if (!response.ok) throw new Error(`云端归档图片读取失败（${response.status}）`);
+  return response.blob();
 }
 
 /** 显式导入保留已有本地版本，导入不重复触发同步。 */

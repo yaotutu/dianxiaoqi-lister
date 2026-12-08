@@ -24,6 +24,8 @@ export function useAccounts() {
   useEffect(() => extensionApi.accounts.onChanged(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.accounts.list });
     void queryClient.invalidateQueries({ queryKey: queryKeys.accounts.active });
+    // 店铺快照也会更新各店铺的运费模板缓存。
+    void queryClient.invalidateQueries({ queryKey: ['productCopy', 'defaultSettings'] });
   }), [queryClient]);
 
   useEffect(() => {

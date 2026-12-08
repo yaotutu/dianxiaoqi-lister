@@ -201,3 +201,25 @@ test('cleans both Taobao CDN URL formats at upload and retains the original imag
   assert.deepEqual(listing.images.detail, sourceUrls);
   assert.deepEqual([...uploaded.keys()], sourceUrls);
 });
+
+test('uploads a stored image as a file even when the source URL is expired', async () => {
+  const listing = oneImageListing();
+  const sourceUrl = listing.images.main[0]!;
+  listing.images.main = [sourceUrl];
+  const image = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
+  const client = {
+    async uploadImageByUrl() {
+      assert.fail('已有本机归档时不应向微信提交淘宝 URL');
+    },
+    async uploadImageFile(file: Blob, filename: string) {
+      assert.equal(file, image);
+      assert.match(filename, /\.jpg$/u);
+      return { imgUrl: 'https://mmecimage.cn/p/example.jpg' };
+    },
+  } as Partial<WxShopListingClient> as WxShopListingClient;
+  const uploaded = await uploadWxDraftSourceImages(listing, client, {
+    readLocalImage: async url => url === sourceUrl ? image : undefined,
+    downloadImage: async () => assert.fail('已有本机归档时不应回淘宝下载'),
+  });
+  assert.equal(uploaded.get(sourceUrl), 'https://mmecimage.cn/p/example.jpg');
+});

@@ -623,10 +623,9 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     };
   }
 
-  async function uploadImageByUrl(imgUrl: string): Promise<WxShopProductImageUploadResult> {
-    const path = '/shop/ec/basics/img/upload?upload_type=1&resp_type=1';
+  async function uploadImage(path: string, body: FormData | { img_url: string }): Promise<WxShopProductImageUploadResult> {
     const stage = '上传商品图片';
-    const data = await wxshop.request<any>(path, { img_url: imgUrl }, stage);
+    const data = await wxshop.request<any>(path, body, stage);
 
     if (data.errcode && data.errcode !== 0) {
       wxshop.throwWxApiError(path, stage, data);
@@ -638,6 +637,20 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     }
 
     return { imgUrl: uploadedUrl };
+  }
+
+  function uploadImageByUrl(imgUrl: string) {
+    return uploadImage('/shop/ec/basics/img/upload?upload_type=1&resp_type=1', { img_url: imgUrl });
+  }
+
+  /** 图片流上传需要原图宽高，读取后释放解码占用的内存。 */
+  async function uploadImageFile(image: Blob, filename: string) {
+    const bitmap = await createImageBitmap(image);
+    const { width, height } = bitmap;
+    bitmap.close();
+    const body = new FormData();
+    body.append('media', image, filename);
+    return uploadImage(`/shop/ec/basics/img/upload?upload_type=0&resp_type=1&width=${width}&height=${height}`, body);
   }
 
   async function addProduct(input: WxShopAddProductRequest): Promise<WxShopAddProductResult> {
@@ -708,6 +721,7 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     getMerchantAddressIds,
     getMerchantAddressDetail,
     uploadImageByUrl,
+    uploadImageFile,
     addProduct,
     submitProductAudit,
     getAuditQuota,

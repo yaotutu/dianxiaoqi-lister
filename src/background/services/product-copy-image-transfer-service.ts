@@ -65,7 +65,15 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 function uniqueUploadUrls(values: string[]): string[] {
-  return Array.from(new Set(values.map(value => value.trim()).filter(Boolean)));
+  return Array.from(new Set(values.map(value => normalizeWxUploadUrl(value.trim())).filter(Boolean)));
+}
+
+function normalizeWxUploadUrl(url: string): string {
+  // 微信会拒绝路径里的连续斜杠。只转换已验证的两种淘宝 CDN 格式，
+  // 保留路径后缀和查询参数，也保留原始地址作为图片映射的键。
+  return url
+    .replace(/^(?:https?:)?\/\/img\.alicdn\.com\/bao\/uploaded\/{3}(?=asearch\.alicdn\.com\/bao\/uploaded\/)/iu, 'https://')
+    .replace(/^(?:https?:)?\/\/gw\.alicdn\.com\/bao\/uploaded\/{2}(?=imgextra\/)/iu, 'https://gw.alicdn.com/bao/uploaded/');
 }
 
 function normalizeMimeType(value: string | null, url: string): string {

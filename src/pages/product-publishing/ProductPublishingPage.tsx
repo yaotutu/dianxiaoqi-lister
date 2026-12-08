@@ -99,12 +99,18 @@ export default function ProductPublishingPage({ accounts }: Props) {
         <Table<ProductPublishingRecord>
           rowKey="id"
           size="small"
-          scroll={{ x: 960 }}
+          scroll={{ x: 1120 }}
           loading={records.isPending}
           dataSource={visibleRecords}
           pagination={{ pageSize: 12 }}
           columns={[
             { title: '商品', dataIndex: 'title', ellipsis: true },
+            // 草稿创建前的失败也有来源 ID，排查时可以直接从列表复制。
+            {
+              title: '来源商品 ID',
+              width: 185,
+              render: (_, item) => <Typography.Text copyable>{item.copyId}</Typography.Text>,
+            },
             { title: '店铺', width: 130, render: (_, item) => shopNames.get(item.accountId) ?? item.accountId },
             { title: '微信商品 ID', dataIndex: 'productId', width: 145, render: value => value || '—' },
             {
@@ -140,7 +146,10 @@ export default function ProductPublishingPage({ accounts }: Props) {
       <Drawer title="上架记录详情" width={540} open={Boolean(record)} onClose={() => setSelected(undefined)}>
         {record && <Space vertical style={{ width: '100%' }}>
           <span>{shopNames.get(record.accountId) ?? record.accountId} · {record.title}</span>
-          <Typography.Text type="secondary">来源商品 ID {record.copyId}{record.productId ? ` · 微信商品 ID ${record.productId}` : ''}</Typography.Text>
+          <Typography.Text type="secondary" copyable={{ text: record.copyId }}>来源商品 ID {record.copyId}</Typography.Text>
+          {record.productId && <Typography.Text type="secondary" copyable={{ text: record.productId }}>
+            微信商品 ID {record.productId}
+          </Typography.Text>}
           {record.sourceUrl && <Typography.Text copyable={{ text: record.sourceUrl }}>
             来源链接 {record.sourceUrl}
           </Typography.Text>}

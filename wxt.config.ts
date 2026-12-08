@@ -42,6 +42,10 @@ function formatBuildTime(date = new Date()): string {
 
 const BUILD_TIME = formatBuildTime();
 
+// 固定 Chrome 解压加载时的扩展 ID。这里只包含公钥，私钥保存在仓库之外。
+const CHROME_EXTENSION_PUBLIC_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtagyU/xH2CIrPhmDmer3nEiUNnYPKjeN2jzMk3fTjq4a12S2W9PeVVzN3//+E3ytoqLBk0/vy51lGnVUdqQs8JOefx7TkxBISzSft2HWnxliTefRshgD12AxewR9p2BcKXEeKG4Y0U/D9c91HLCjyuTgImzJgkg4IvhxQhgeUG5IOa8ctvH//owPXDsoSw/DjjMckpTt0Sbay6WIxTf5EIPEdD1L1hl2fQGFsUFT1OPakqMg9h7kNMjpA8slqIv/fHZZZKKsyuo50WWDKmj+7nQGWQGN+Ot3FwTLsNpxdRRoXIYCxtcTMM+VDaonf3MoNfpRjkSNDhttgNmdWRomXQIDAQAB';
+
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -71,7 +75,8 @@ export default defineConfig({
     // 监听地址和扩展连接地址保持一致，避免 localhost 解析到其他进程的 IPv6 端口。
     server: { host: '127.0.0.1', port: 19340, origin: 'http://127.0.0.1:19340', strictPort: true },
   },
-  manifest: {
+  manifest: ({ browser }) => ({
+    ...(browser === 'chrome' ? { key: CHROME_EXTENSION_PUBLIC_KEY } : {}),
     name: '店小七上货',
     description: '店小七上货：把淘宝/天猫商品采集并批量上架到微信小店',
     version: packageJson.version,
@@ -82,5 +87,5 @@ export default defineConfig({
       default_title: '打开店小七上货',
       default_icon: { 16: 'icon/16.png', 32: 'icon/32.png' },
     },
-  },
+  }),
 });

@@ -163,3 +163,41 @@ test('falls back to WeChat URL upload when local Taobao image download is blocke
   assert.equal(uploadUrlCalls[0], 'https://img.alicdn.com/imgextra/i1/100/O1CN-demo_790x790q90.jpg');
   assert.equal(uploaded.get('https://img.alicdn.com/imgextra/i1/100/O1CN-demo.jpg'), 'https://mmecimage.cn/p/1.jpg');
 });
+
+test('cleans both Taobao CDN URL formats at upload and retains the original image keys', async () => {
+  const sourceUrls = [
+    'https://img.alicdn.com/bao/uploaded///asearch.alicdn.com/bao/uploaded/demo.jpg_460x460q90.jpg_.webp',
+    '//gw.alicdn.com/bao/uploaded//imgextra/i2/demo.jpg?tag=a//b',
+  ];
+  const listing = oneImageListing();
+  listing.images = { main: [], detail: [...sourceUrls], assets: [] };
+  const attemptedUrls: string[] = [];
+  const client = {
+    async uploadImageByUrl(url: string) {
+      attemptedUrls.push(url);
+      return { imgUrl: `https://mmecimage.cn/p/${attemptedUrls.length}.jpg` };
+    },
+  } as Partial<WxShopListingClient> as WxShopListingClient;
+
+  const uploaded = await uploadWxDraftSourceImages(listing, client, {
+    logger: silentLogger(),
+    downloadImage: async source => {
+      // 第二张模拟浏览器侧下载失败，覆盖微信直接拉图的回退路径。
+      if (source.sourceUrl === sourceUrls[1]) throw new Error('Failed to fetch');
+      return {
+        sourceUrl: source.sourceUrl,
+        fetchedUrl: source.candidates[0],
+        data: new Uint8Array([1]).buffer,
+        mimeType: 'image/webp',
+        filename: 'demo.webp',
+      };
+    },
+  });
+
+  assert.deepEqual(attemptedUrls, [
+    'https://asearch.alicdn.com/bao/uploaded/demo.jpg_460x460q90.jpg_.webp',
+    'https://gw.alicdn.com/bao/uploaded/imgextra/i2/demo.jpg?tag=a//b',
+  ]);
+  assert.deepEqual(listing.images.detail, sourceUrls);
+  assert.deepEqual([...uploaded.keys()], sourceUrls);
+});

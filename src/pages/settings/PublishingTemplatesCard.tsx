@@ -9,6 +9,7 @@ import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, type PublishingTemplateItem } from 
 interface TemplateFormValues {
   name: string;
   priceMultiplier: number;
+  minSkuPriceYuan: number;
   autoApplyCategory: boolean;
   maxCategoryDepositYuan: number;
   isDefault: boolean;
@@ -63,6 +64,7 @@ export default function PublishingTemplatesCard() {
     form.setFieldsValue({
       name: '',
       priceMultiplier: DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER,
+      minSkuPriceYuan: 0,
       autoApplyCategory: true,
       maxCategoryDepositYuan: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN / 100,
       isDefault: templates.length === 0,
@@ -75,6 +77,7 @@ export default function PublishingTemplatesCard() {
     form.setFieldsValue({
       name: item.name,
       priceMultiplier: item.priceMultiplier,
+      minSkuPriceYuan: (item.minSkuPriceFen ?? 0) / 100,
       autoApplyCategory: item.autoApplyCategory !== false,
       maxCategoryDepositYuan: (item.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN) / 100,
       isDefault: item.isDefault,
@@ -87,6 +90,7 @@ export default function PublishingTemplatesCard() {
       id: crypto.randomUUID(),
       name: `${item.name} 副本`.slice(0, 40),
       priceMultiplier: item.priceMultiplier,
+      minSkuPriceFen: item.minSkuPriceFen,
       autoApplyCategory: item.autoApplyCategory,
       maxCategoryDepositFen: item.maxCategoryDepositFen,
       isDefault: false,
@@ -123,6 +127,7 @@ export default function PublishingTemplatesCard() {
       id: editing?.id ?? crypto.randomUUID(),
       name: trimmedName,
       priceMultiplier: values.priceMultiplier,
+      minSkuPriceFen: values.minSkuPriceYuan ? Math.round(values.minSkuPriceYuan * 100) : undefined,
       autoApplyCategory: values.autoApplyCategory,
       maxCategoryDepositFen: Math.round(values.maxCategoryDepositYuan * 100),
       isDefault: isOnlyOneDefaultEditing ? true : Boolean(values.isDefault),
@@ -245,6 +250,14 @@ export default function PublishingTemplatesCard() {
             rules={[{ required: true, type: 'number', min: 0.01, message: '请输入大于 0 的价格系数' }]}
           >
             <InputNumber min={0.01} step={0.1} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            name="minSkuPriceYuan"
+            label="跳过低于此价格的 SKU（元）"
+            extra="按加价前的货源价筛选。设为 0 时保留所有有效正价规格，零价、负价和缺价规格始终跳过。"
+            rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的价格门槛' }]}
+          >
+            <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
             extra="超过上限的商品会跳过，插件不会缴纳保证金。"

@@ -561,6 +561,7 @@ export interface ProductPublishingTemplate {
   id?: string;
   name?: string;
   priceMultiplier: number;
+  minSkuPriceFen?: number;
   expressTemplateId?: string;
 }
 

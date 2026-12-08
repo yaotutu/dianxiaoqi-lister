@@ -78,6 +78,7 @@ export interface PublishingTemplateItem {
   id: string;
   name: string;
   priceMultiplier: number;
+  minSkuPriceFen?: number;
   autoApplyCategory?: boolean;
   maxCategoryDepositFen?: number;
   isDefault: boolean;
@@ -346,6 +347,8 @@ export function normalizePublishingTemplates(input?: unknown): PublishingTemplat
       id,
       name,
       priceMultiplier: Math.round(priceMultiplier * 1000) / 1000,
+      minSkuPriceFen: Number.isSafeInteger(item.minSkuPriceFen) && Number(item.minSkuPriceFen) > 0
+        ? item.minSkuPriceFen : undefined,
       autoApplyCategory: item.autoApplyCategory !== false,
       maxCategoryDepositFen: typeof item.maxCategoryDepositFen === 'number' &&
         Number.isSafeInteger(item.maxCategoryDepositFen) && item.maxCategoryDepositFen >= 0

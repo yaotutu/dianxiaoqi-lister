@@ -1,3 +1,4 @@
+import { parseSourcePriceFen, selectSourceSkus, sourcePriceRejection } from '../../shared/product-copy-sku-prices.ts';
 import { attributeFingerprint, categoryFingerprint, rememberCreatedDraft } from './product-copy-reuse-service.ts';
 import { readProductResult } from '../store/product-copy-reuse-repository.ts';
 import type {
@@ -419,6 +420,18 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
     const listing = await loadCopyRecord(input.copyId);
     if (!listing) throw new Error('采集商品不存在或已删除');
 
+    const { accepted, warnings: skuWarnings } = selectSourceSkus(listing, input.sku?.minSkuPriceFen);
+    for (const warning of skuWarnings) {
+      await logger.warn(warning, { copyId: input.copyId });
+      dependencies.onProgress?.(warning);
+    }
+    if (listing.sku.matrix.length) {
+      if (!accepted.length) throw new Error('没有可上架的规格：货源价格无效或低于模板门槛');
+    } else {
+      const reason = sourcePriceRejection(parseSourcePriceFen(listing.price.rangeText), input.sku?.minSkuPriceFen);
+      if (reason) throw new Error(`没有可上架的规格：${reason}`);
+    }
+
     logger.info('开始创建微信小店 client', { copyId: input.copyId });
     const getClient = dependencies.getClient || defaultGetClient;
     const client = await getClient(input.accountId);
@@ -430,6 +443,7 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
       ...(input.templateSelection?.id ? { id: input.templateSelection.id } : {}),
       ...(input.templateSelection?.name ? { name: input.templateSelection.name } : {}),
       priceMultiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1,
+      minSkuPriceFen: input.sku?.minSkuPriceFen,
       expressTemplateId: defaults.expressTemplateId,
     };
     dependencies.onTemplateResolved?.(template);
@@ -454,7 +468,7 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
       attrs: attrResult.attrs,
       uploadedImages,
     }) as WxProductDraftBoxPreparedRequest;
-    const prepared = summarizePreparedRequest(input, uploadedImages.size, addProductRequest, attrResult.warnings);
+    const prepared = summarizePreparedRequest(input, uploadedImages.size, addProductRequest, [...attrResult.warnings, ...skuWarnings]);
 
     prepared.template = template;
     prepared.reuseSnapshot = {

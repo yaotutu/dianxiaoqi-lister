@@ -507,7 +507,7 @@ function readSkuImageAssetsFromPageModel(pageModel: unknown): TaobaoProductImage
 }
 
 function parsePriceText(text: string): string {
-  return text.match(/(?:¥|￥)\s*\d+(?:[.．]\d{1,2})?|\d+(?:[.．]\d{1,2})/u)?.[0]?.replace(/\s+/g, '') || '';
+  return text.match(/(?:价格\s*[：:]?\s*[¥￥]?|[¥￥])\s*([+-]?\d+(?:[.．]\d+)?(?:\s*(?:[-–—~～至]\s*[¥￥]?\s*\d+(?:[.．]\d+)?|起))?)/u)?.[1] || '';
 }
 
 function parseStockText(text: string): string {
@@ -526,7 +526,7 @@ function parseSpecsFromText(text: string): TaobaoProductSkuSpec[] {
 function readSkuMatrix(root: ParentNode): TaobaoProductSkuMatrixItem[] {
   const candidates = Array.from(root.querySelectorAll('[class*="sku"], [class*="Sku"], [class*="SKU"]'))
     .map(node => normalizeText(node.textContent || ''))
-    .filter(text => SKU_LABELS.some(label => text.includes(label)) && (text.includes('价格') || text.includes('库存') || /(?:¥|￥)\s*\d/u.test(text)));
+    .filter(text => SKU_LABELS.some(label => text.includes(label)) && (text.includes('价格') || text.includes('库存') || /(?:¥|￥)\s*[+-]?\d/u.test(text)));
   return candidates.flatMap(readSkuMatrixFromText);
 }
 

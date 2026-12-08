@@ -214,7 +214,7 @@ test('applies product copy pricing, title, image, and stock settings before buil
       defaultStockNum: 99,
       unifiedStockNum: 66,
       zeroStockReplacement: 12,
-      minSkuPriceFen: 700,
+      minSkuPriceFen: 400,
     },
   });
 
@@ -246,7 +246,7 @@ test('rejects product copy settings that filter every SKU before creating a WeCh
         minSkuPriceFen: 99999,
       },
     }),
-    /SKU 过滤后没有可复制规格，请调整最低 SKU 价格/,
+    /没有可上架的规格/,
   );
 });
 
@@ -405,4 +405,29 @@ test('rejects product copy records that cannot satisfy WeChat add-product minimu
     }),
     /售后地址 ID 不能为空/,
   );
+});
+
+test('uses only eligible source prices for both SKU images and draft payloads', () => {
+  const listing = sampleListing();
+  const [first, second] = listing.sku.matrix;
+  listing.sku.matrix = [
+    { ...first, id: 'negative', priceMoney: undefined, priceText: '-1' },
+    { ...first, id: 'zero', priceMoney: 0, priceText: '10' },
+    { ...first, id: 'missing', priceMoney: undefined, priceText: '' },
+    first,
+    second,
+  ];
+  const options = {
+    sku: { defaultStockNum: 99, minSkuPriceFen: 400 },
+    pricing: { multiplier: 2, addAmountFen: 0, rounding: 'cent' as const },
+  };
+  const images = collectWxDraftSourceImages(listing, options);
+  const request = mapProductCopyRecordToWxAddProductRequest(listing, {
+    ...options,
+    catIds: ['10000111', '10000113', '6091'],
+    expressTemplateId: '47428464001',
+    afterSaleAddressId: '123456',
+    uploadedImages: new Map(images.map((url, index) => [url, `https://mmecimage.cn/p/uploaded-${index}.jpg`])),
+  });
+  assert.deepEqual(request.skus.map(sku => sku.sale_price), [840]);
 });

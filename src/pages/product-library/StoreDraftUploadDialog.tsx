@@ -156,6 +156,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
             id: chosenTemplate.id,
             name: chosenTemplate.name,
             priceMultiplier: chosenTemplate.priceMultiplier,
+            minSkuPriceFen: chosenTemplate.minSkuPriceFen,
             expressTemplateId: settings.expressTemplateId,
           }, { force, forceRefreshCache, source });
           updateRow(rowKey, { status: result.status, wxProductId: result.productId });

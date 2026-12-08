@@ -11,7 +11,7 @@ function collectionId(listing: Pick<ProductCopyRecord, 'identity'>): string {
 }
 
 function hasSkuPrice(sku: TaobaoProductSkuMatrixItem): boolean {
-  return (typeof sku.priceMoney === 'number' && Number.isFinite(sku.priceMoney) && sku.priceMoney > 0)
+  return (typeof sku.priceMoney === 'number' && Number.isFinite(sku.priceMoney))
     || /\d/u.test(sku.priceText);
 }
 

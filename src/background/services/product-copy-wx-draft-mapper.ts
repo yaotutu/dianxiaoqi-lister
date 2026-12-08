@@ -1,3 +1,4 @@
+import { parseSourcePriceFen, selectSourceSkus, sourcePriceRejection } from '../../shared/product-copy-sku-prices.ts';
 import type {
   ProductCopyContentSettings,
   ProductCopyPricingSettings,
@@ -18,7 +19,6 @@ const WX_SHORT_TITLE_MAX_LENGTH = 20;
 const WX_HEAD_IMAGE_MIN_COUNT = 3;
 const WX_HEAD_IMAGE_MAX_COUNT = 9;
 const WX_DETAIL_IMAGE_MAX_COUNT = 80;
-const WX_SKU_MAX_COUNT = 500;
 const DEFAULT_WX_STOCK_NUM = 999;
 const DEFAULT_BRAND_ID = '2100000000';
 const WX_CATEGORY_MIN_DEPTH = 3;
@@ -72,12 +72,6 @@ function lookupUploadedImage(uploadedImages: Map<string, string> | Record<string
     throw new Error(`图片尚未上传到微信小店：${sourceUrl}`);
   }
   return uploaded;
-}
-
-function parseMoneyToFen(text: string): number | undefined {
-  const match = normalizeText(text).match(/(?:¥|￥)?\s*(\d+(?:[.．]\d{1,2})?)/u);
-  if (!match?.[1]) return undefined;
-  return Math.round(Number(match[1].replace('．', '.')) * 100);
 }
 
 function parseStockNum(text: string): number | undefined {
@@ -265,14 +259,6 @@ function resolveDetailImagesWithSettings(
     .map(url => lookupUploadedImage(uploadedImages, url));
 }
 
-function skuPriceInFen(sku: TaobaoProductSkuMatrixItem, listing: ProductCopyRecord): number {
-  const price = sku.priceMoney ?? parseMoneyToFen(sku.priceText) ?? parseMoneyToFen(listing.price.rangeText);
-  if (!price || price <= 0) {
-    throw new Error(`SKU「${sku.id}」缺少有效价格`);
-  }
-  return price;
-}
-
 function skuStockNum(sku: TaobaoProductSkuMatrixItem, defaultStockNum: number): number {
   if (typeof sku.quantity === 'number' && Number.isFinite(sku.quantity) && sku.quantity >= 0) return Math.floor(sku.quantity);
   return parseStockNum(sku.stockText) ?? defaultStockNum;
@@ -319,14 +305,10 @@ function buildDefaultSku(
   pricing: ProductCopyPricingSettings | undefined,
   fallbackThumbImg: string,
 ): WxShopAddProductSku {
-  const price = parseMoneyToFen(listing.price.rangeText);
-  if (!price || price <= 0) {
-    throw new Error('采集商品缺少有效价格，无法创建微信小店默认 SKU');
-  }
+  const price = parseSourcePriceFen(listing.price.rangeText);
+  const reason = sourcePriceRejection(price, skuSettings.minSkuPriceFen);
+  if (reason || price === undefined) throw new Error(`没有可上架的规格：${reason}`);
   const salePrice = adjustedPriceInFen(price, pricing);
-  if (skuSettings.minSkuPriceFen !== undefined && salePrice < skuSettings.minSkuPriceFen) {
-    throw new Error('SKU 过滤后没有可复制规格，请调整最低 SKU 价格');
-  }
   return {
     thumb_img: fallbackThumbImg,
     sale_price: salePrice,
@@ -337,20 +319,6 @@ function buildDefaultSku(
   };
 }
 
-function resolveSkuInputs(
-  listing: ProductCopyRecord,
-  skuSettings: ReturnType<typeof normalizeSkuSettings>,
-  pricing?: ProductCopyPricingSettings,
-): ResolvedSkuInput[] {
-  return listing.sku.matrix.slice(0, WX_SKU_MAX_COUNT)
-    .map(sku => ({
-      sku,
-      salePrice: adjustedPriceInFen(skuPriceInFen(sku, listing), pricing),
-      stockNum: resolvedSkuStockNum(sku, skuSettings),
-    }))
-    .filter(sku => skuSettings.minSkuPriceFen === undefined || sku.salePrice >= skuSettings.minSkuPriceFen);
-}
-
 function buildSkus(
   listing: ProductCopyRecord,
   skuSettings: ReturnType<typeof normalizeSkuSettings>,
@@ -358,10 +326,14 @@ function buildSkus(
   uploadedImages: ProductCopyWxDraftMappingOptions['uploadedImages'],
   fallbackThumbImg: string,
 ): WxShopAddProductSku[] {
-  const resolvedSkus = resolveSkuInputs(listing, skuSettings, pricing);
   if (listing.sku.matrix.length === 0) return [buildDefaultSku(listing, skuSettings, pricing, fallbackThumbImg)];
-  if (resolvedSkus.length === 0) throw new Error('SKU 过滤后没有可复制规格，请调整最低 SKU 价格');
-  return resolvedSkus.map((sku, index) => buildSku(listing, sku, index, uploadedImages, fallbackThumbImg));
+  const { accepted, warnings } = selectSourceSkus(listing, skuSettings.minSkuPriceFen);
+  if (!accepted.length) throw new Error(`没有可上架的规格：${warnings.join('；')}`);
+  return accepted.map(({ sku, price }, index) => buildSku(listing, {
+    sku,
+    salePrice: adjustedPriceInFen(price, pricing),
+    stockNum: resolvedSkuStockNum(sku, skuSettings),
+  }, index, uploadedImages, fallbackThumbImg));
 }
 
 export function collectWxDraftSourceImages(

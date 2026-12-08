@@ -177,13 +177,14 @@ export async function requireProductPublishingTemplate(
 
   if (availableTemplates && selection.id) {
     const matched = availableTemplates.find(item => item.id === selection.id);
-    if (!matched || matched.priceMultiplier !== selection.priceMultiplier) {
+    if (!matched || matched.priceMultiplier !== selection.priceMultiplier || matched.minSkuPriceFen !== selection.minSkuPriceFen) {
       throw new Error('上架模板已变更，请重新选择');
     }
     return {
       ...settings,
       expressTemplateId: settings.expressTemplateId,
       pricing: { ...settings.pricing, multiplier: matched.priceMultiplier },
+      sku: { ...settings.sku, minSkuPriceFen: matched.minSkuPriceFen },
       categoryPolicy: {
         autoApplyCategory: matched.autoApplyCategory !== false,
         maxCategoryDepositFen: matched.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN,

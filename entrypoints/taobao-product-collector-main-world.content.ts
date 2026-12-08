@@ -1,3 +1,4 @@
+import { readTaobaoProductSnapshotFromDocument } from '../src/content/taobao/adapters/product-detail-collection-adapter';
 import {
   TAOBAO_PRODUCT_COLLECTION_REQUEST_EVENT,
   TAOBAO_PRODUCT_COLLECTION_RESPONSE_EVENT,
@@ -198,10 +199,7 @@ function readImageAssetsFrom(root: ParentNode): TaobaoProductImageAsset[] {
 
 function readRenderedDetailImageAssets(): TaobaoProductImageAsset[] {
   const detailRoots = Array.from(document.querySelectorAll('#imageTextInfo-content .descV8-container, #imageTextInfo-content, .desc-root'));
-  const detailImages = uniqueByNormalizedUrl(detailRoots.flatMap(root => readImageAssetsFrom(root)), 120);
-  if (detailImages.length > 0) return detailImages;
-  return uniqueByNormalizedUrl(readImageAssetsFrom(document), 80)
-    .map(asset => ({ ...asset, role: 'fallback', source: 'fallback', sourceSelector: 'document' }));
+  return uniqueByNormalizedUrl(detailRoots.flatMap(root => readImageAssetsFrom(root)), 120);
 }
 
 async function readDetailImageAssets(): Promise<TaobaoProductImageAsset[]> {
@@ -232,23 +230,6 @@ async function readDetailContent(): Promise<TaobaoProductDetailContent> {
   };
 }
 
-function readResourceHints(): string[] {
-  return performance.getEntriesByType('resource')
-    .map(entry => entry.name)
-    .filter(name => /mtop\.taobao\.detail\.getdesc|detail-project\/desc|desc-v8-render/i.test(name))
-    .map(name => {
-      try {
-        const url = new URL(name);
-        const api = url.searchParams.get('api');
-        return api || `${url.hostname}${url.pathname}`;
-      } catch {
-        return name.split('?')[0];
-      }
-    })
-    .filter(Boolean)
-    .slice(0, 20);
-}
-
 export default defineContentScript({
   matches: ['https://*.taobao.com/*', 'https://*.tmall.com/*'],
   allFrames: false,
@@ -256,15 +237,30 @@ export default defineContentScript({
   world: 'MAIN',
 
   main() {
-    window.addEventListener(TAOBAO_PRODUCT_COLLECTION_REQUEST_EVENT, async () => {
-      window.postMessage({
-        source: TAOBAO_PRODUCT_COLLECTION_RESPONSE_EVENT,
-        payload: {
-          pageModel: readProductPageModel(),
-          detailContent: await readDetailContent(),
-          resourceHints: readResourceHints(),
-        },
-      }, '*');
+    window.addEventListener(TAOBAO_PRODUCT_COLLECTION_REQUEST_EVENT, async event => {
+      const requestId = (event as CustomEvent<unknown>).detail;
+      if (typeof requestId !== 'string') return;
+      const url = location.href;
+      let payload = null;
+      try {
+        const detailContent = await readDetailContent();
+        // 等待结束后连续读取商品模型和 DOM，避免拼接不同商品的数据。
+        if (location.href === url) {
+          payload = {
+            pageModel: readProductPageModel(),
+            documentSnapshot: readTaobaoProductSnapshotFromDocument(document, url),
+            detailContent,
+          };
+        }
+      } catch {
+        // 读取异常时由调用端决定是否使用 DOM 兜底。
+      } finally {
+        window.postMessage({
+          source: TAOBAO_PRODUCT_COLLECTION_RESPONSE_EVENT,
+          requestId,
+          payload,
+        }, location.origin);
+      }
     });
   },
 });

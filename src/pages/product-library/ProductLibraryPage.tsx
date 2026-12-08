@@ -224,6 +224,8 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
         {preview && <Space vertical size="middle">
           {preview.missingFields.length > 0 && <Alert type="warning" showIcon title="采集数据有缺项"
             description={preview.missingFields.map(field => collectionFieldLabels[field] ?? field).join('、')} />}
+          {preview.diagnostics.warnings.length > 0 && <Alert type="info" showIcon title="采集记录"
+            description={<ul>{preview.diagnostics.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>} />}
           <Descriptions column={1} items={[
             { key: 'title', label: '商品', children: preview.title },
             { key: 'price', label: '价格', children: preview.price.rangeText },

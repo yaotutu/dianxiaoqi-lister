@@ -281,3 +281,23 @@ test('normalizes global publishing templates and validates selected template aga
     /已变更/,
   );
 });
+
+test('retains previously read fields on a partial capture and removes deleted SKUs on a complete capture', async () => {
+  await resetDb();
+  const first = await saveProductCopyRecord(sampleListing());
+  const [white, black] = first.sku.matrix;
+  const partial = await saveProductCopyRecord(sampleListing({
+    collectedAt: first.collectedAt + 1,
+    images: { ...first.images, detail: first.images.detail.slice(1) },
+    sku: { ...first.sku, matrix: [{ ...white, priceMoney: undefined, priceText: '' }] },
+  }));
+  assert.deepEqual(partial.images.detail, first.images.detail);
+  assert.deepEqual(partial.sku.matrix.map(sku => sku.priceMoney), [312, 420]);
+  assert.ok(partial.diagnostics.warnings.some(warning => warning.includes('保留上次')));
+  const complete = await saveProductCopyRecord(sampleListing({
+    collectedAt: first.collectedAt + 2,
+    sku: { ...first.sku, matrix: [{ ...black, quantity: -1, priceMoney: 0 }] },
+    diagnostics: { ...first.diagnostics, skuRosterRead: true },
+  }));
+  assert.deepEqual(complete.sku.matrix.map(sku => [sku.skuId, sku.quantity, sku.priceMoney]), [[black.skuId, -1, 0]]);
+});

@@ -1,3 +1,4 @@
+import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
 import type { ProductCopyRecord, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
 import { collectionFieldLabels } from '../../shared/product-collection-fields.ts';
 import { createCatalogSubmission, wakeCatalogSync } from '../services/product-catalog-sync.ts';
@@ -16,7 +17,7 @@ function hasSkuPrice(sku: TaobaoProductSkuMatrixItem): boolean {
 }
 
 function hasSkuStock(sku: TaobaoProductSkuMatrixItem): boolean {
-  return (typeof sku.quantity === 'number' && Number.isFinite(sku.quantity) && sku.quantity >= 0)
+  return (typeof sku.quantity === 'number' && Number.isFinite(sku.quantity))
     || /\d|无货|缺货|售罄/u.test(sku.stockText);
 }
 
@@ -38,38 +39,91 @@ function withCollectionGaps(listing: ProductCopyRecord): ProductCopyRecord {
   return { ...listing, missingFields: gaps };
 }
 
-/**
- * 采集结果以后会作为微信小店草稿箱商品的来源数据，所以这里按平台商品 ID 覆盖保存。
- * 同一个淘宝商品多次采集时保留最新数据，避免 UI 和后续复制商品流程出现多个候选版本。
- */
+/** 规格成员以明确读取成功的页面模型为准，缺项才沿用上一次的值。 */
+function mergePreviousCollection(current: ProductCopyRecord, previous: ProductCopyRecord): ProductCopyRecord {
+  const warnings = [...current.diagnostics.warnings];
+  const retain = <T>(label: string, value: T, fallback: T, present: (value: T) => boolean = Boolean): T => {
+    if (present(value) || !present(fallback)) return value;
+    warnings.push(`${label}本次未读到，已沿用上次采集`);
+    return fallback;
+  };
+  const hasRows = (rows: readonly unknown[]) => rows.length > 0;
+  const previousDetailUrls = new Set(previous.images.detail);
+  const detailImages = current.images.detail.every(url => previousDetailUrls.has(url))
+    ? previous.images.detail
+    : [...new Set([...current.images.detail, ...previous.images.detail])];
+  if (detailImages.length > current.images.detail.length) warnings.push('详情图读取不完整，已保留上次采集的图片');
+
+  const rosterRead = current.diagnostics.skuRosterRead === true;
+  const matrix = mergeCollectedSkus(current.sku.matrix, previous.sku.matrix, !rosterRead);
+  if (JSON.stringify(matrix) !== JSON.stringify(current.sku.matrix)) warnings.push('部分 SKU 数据本次未读到，已沿用上次采集');
+
+  const params = mergeCollectionParams(current.params, previous.params);
+  if (params.some(param => !current.params.includes(param))) warnings.push('部分商品属性本次未读到，已沿用上次采集');
+  const detailText = retain('详情文字', current.detail.text, previous.detail.text);
+  const main = retain('主图', current.images.main, previous.images.main, hasRows);
+  const assetUrls = new Set([...main, ...detailImages, ...matrix.map(sku => sku.imageUrl)]);
+  const currentAssetUrls = new Set(current.images.assets.map(asset => asset.normalizedUrl));
+  const previousAssets = previous.images.assets.filter(asset =>
+    assetUrls.has(asset.normalizedUrl) && !currentAssetUrls.has(asset.normalizedUrl));
+
+  return {
+    ...current,
+    title: retain('商品标题', current.title, previous.title),
+    shop: { name: retain('店铺名称', current.shop.name, previous.shop.name) },
+    seller: {
+      shopId: retain('店铺 ID', current.seller.shopId, previous.seller.shopId),
+      sellerId: retain('卖家 ID', current.seller.sellerId, previous.seller.sellerId),
+      shopName: retain('卖家名称', current.seller.shopName, previous.seller.shopName),
+    },
+    category: { source: retain('货源类目', current.category.source, previous.category.source) },
+    price: { rangeText: retain('商品价格', current.price.rangeText, previous.price.rangeText) },
+    sales: { text: retain('销量', current.sales.text, previous.sales.text) },
+    delivery: { text: retain('发货信息', current.delivery.text, previous.delivery.text) },
+    images: { main, detail: detailImages, assets: [...current.images.assets, ...previousAssets] },
+    detail: {
+      text: detailText, images: detailImages,
+      source: current.detail.source === 'none' ? previous.detail.source : current.detail.source,
+    },
+    params,
+    sku: {
+      groups: rosterRead ? current.sku.groups : retain('规格分组', current.sku.groups, previous.sku.groups, hasRows),
+      properties: rosterRead ? current.sku.properties : retain('规格属性', current.sku.properties, previous.sku.properties, hasRows),
+      matrix,
+    },
+    diagnostics: { ...current.diagnostics, warnings: [...new Set(warnings)] },
+  };
+}
+
 export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<ProductCopyRecord> {
   const now = Date.now();
   const id = collectionId(input);
-  const existing = await extensionDb.productCopyRecords.get(id);
-  const listing = withCollectionGaps({
-    ...input,
-    id,
-    updatedAt: input.updatedAt || now,
-    collectedAt: input.collectedAt || existing?.collectedAt || now,
-  });
+  const records = extensionDb.productCopyRecords;
+  const outbox = extensionDb.productCatalogOutbox;
+  const save = async (sync: boolean) => {
+    const existing = await records.get(id);
+    const current = { ...input, id, updatedAt: input.updatedAt || now, collectedAt: input.collectedAt || now };
+    // 并发保存时，迟到的旧结果不能覆盖新的一次采集。
+    if (existing && current.collectedAt < existing.collectedAt) return { listing: existing };
+    const listing = withCollectionGaps(existing ? mergePreviousCollection(current, existing) : current);
+    const task = sync ? createCatalogSubmission(listing) : null;
+    await records.put(listing);
+    if (task) await outbox.add(task);
+    return { listing, task };
+  };
   try {
-    const task = createCatalogSubmission(listing);
+    const { listing, task } = await extensionDb.transaction('rw', records, outbox, () => save(true));
     if (task) {
-      await extensionDb.transaction('rw', extensionDb.productCopyRecords, extensionDb.productCatalogOutbox, async () => {
-        await extensionDb.productCopyRecords.put(listing);
-        await extensionDb.productCatalogOutbox.add(task);
-      });
       await logger.info('采集已保存并加入云商品队列', { productId: id, taskId: task.taskId });
       wakeCatalogSync();
-      return listing;
     }
+    return listing;
   } catch {
-    // 队列不可用时继续使用原来的本地保存路径，采集结果无需等待云端。
-    logger.warn('无法保存商品同步任务', { id });
+    // 同步队列不可用时，仍在独立事务内完成本地读改写。
+    const { listing } = await extensionDb.transaction('rw', records, () => save(false));
+    await logger.warn('采集已保存，未能加入云商品队列', { productId: id });
+    return listing;
   }
-  await extensionDb.productCopyRecords.put(listing);
-  await logger.info('采集已保存到本机', { productId: id });
-  return listing;
 }
 
 export async function listProductCopyRecords(): Promise<ProductCopyRecord[]> {

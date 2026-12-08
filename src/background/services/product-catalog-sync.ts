@@ -17,13 +17,16 @@ export function createCatalogSubmission(record: ProductCopyRecord): ProductCatal
     taskId: crypto.randomUUID(),
     snapshot: {
       identity: { platform: identity.platform, itemId: identity.itemId },
+      sourceUrl: record.sourceUrl,
+      collectionWarnings: record.diagnostics.warnings.slice(0, 25).map(warning => warning.slice(0, 512)),
       title, shop, seller, category, price, images: { main: images.main, detail: images.detail },
       detail, params, sku, sales, delivery, missingFields, collectedAt,
     },
     nextAt: Date.now(), attempts: 0,
   };
-  if (new TextEncoder().encode(submissionBody(task)).byteLength <= MAX_BODY) return task;
-  logger.warn('商品同步快照超过大小限制', { id: record.id });
+  const sizeBytes = new TextEncoder().encode(submissionBody(task)).byteLength;
+  if (sizeBytes <= MAX_BODY) return task;
+  void logger.warn('商品同步快照超过大小限制', { productId: record.id, sizeBytes });
   return null;
 }
 

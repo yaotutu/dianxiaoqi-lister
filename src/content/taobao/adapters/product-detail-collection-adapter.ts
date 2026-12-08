@@ -611,7 +611,7 @@ export function readTaobaoProductSnapshot(): TaobaoProductSnapshot {
 }
 
 export function isTaobaoProductSnapshotUseful(snapshot: TaobaoProductSnapshot): boolean {
-  return Boolean(snapshot.identity.itemId && (snapshot.title || snapshot.price.rangeText || snapshot.images.main.length > 0));
+  return /^\d{1,32}$/u.test(snapshot.identity.itemId);
 }
 
 export function buildTaobaoProductSnapshotFromPageModel(input: BuildTaobaoProductSnapshotInput): TaobaoProductSnapshot {
@@ -625,6 +625,11 @@ export function buildTaobaoProductSnapshotFromPageModel(input: BuildTaobaoProduc
   const skuAssets = readSkuImageAssetsFromPageModel(input.pageModel);
   const mainImages = mainAssets.map(asset => asset.normalizedUrl);
   const detailImages = detailAssets.map(asset => asset.normalizedUrl);
+  const skuMatrix = readSkuMatrixFromPageModel(input.pageModel);
+  const params = readProductParamsFromPageModel(input.pageModel);
+  const rawSkus = getRecord(input.pageModel, 'skuBase').skus;
+  const skuRosterRead = Array.isArray(rawSkus) && rawSkus.length === skuMatrix.length &&
+    skuMatrix.every(sku => Boolean(sku.skuId && sku.propPath && sku.specs.length === sku.propPath.split(';').length));
   const hasPageModel = isRecord(input.pageModel) && Object.keys(input.pageModel).length > 0;
   return {
     identity: {
@@ -647,23 +652,25 @@ export function buildTaobaoProductSnapshotFromPageModel(input: BuildTaobaoProduc
       source: detailContent.source,
       images: uniqueStrings(detailImages, 120),
     },
-    params: readProductParamsFromPageModel(input.pageModel),
+    params,
     sku: {
       groups: readSkuGroupsFromPageModel(input.pageModel),
       properties: readSkuPropertiesFromPageModel(input.pageModel),
-      matrix: readSkuMatrixFromPageModel(input.pageModel),
+      matrix: skuMatrix,
     },
     sales: { text: readDetailTextFromPageModel(input.pageModel, 'sales') || getString(item, 'vagueSellCount') },
     delivery: { text: readDetailTextFromPageModel(input.pageModel, 'delivery') },
     rawModel: sanitizeTaobaoProductPageModel(input.pageModel),
     diagnostics: {
+      skuRosterRead,
       usedPageModel: hasPageModel,
       usedDocumentFallback: false,
       sources: {
         snapshot: hasPageModel ? 'pageModel' : 'none',
         mainImages: mainAssets.length > 0 ? 'pageModel' : 'none',
         detail: detailContent.source,
-        sku: readSkuMatrixFromPageModel(input.pageModel).length > 0 ? 'pageModel' : 'none',
+        sku: skuRosterRead || skuMatrix.length > 0 ? 'pageModel' : 'none',
+        params: params.length ? 'pageModel' : 'none',
       },
       warnings: [],
     },

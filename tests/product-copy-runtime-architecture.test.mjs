@@ -68,7 +68,7 @@ test('current-page and link collection share snapshot extraction and local recor
   const service = source('src/background/services/product-copy-session-service.ts');
   assert.match(source('entrypoints/taobao.content.tsx'), /mountCurrentProductCollection/);
   assert.match(source('src/background/router/create-background-router.ts'), /'productCopy:saveCurrentPage'/);
-  assert.match(workflow, /saveCurrentPage\(await collectProductSnapshot\(\)\)/);
-  assert.match(workflow, /complete\(session.id, await collectProductSnapshot\(\)\)/);
+  assert.match(workflow, /saveCurrentPage\(await collectProductSnapshot\('manual'\)\)/);
+  assert.match(workflow, /complete\(session.id, await collectProductSnapshot\('batch'\)\)/);
   assert.equal([...service.matchAll(/await persistProductSnapshot\(snapshot\)/g)].length, 2);
 });

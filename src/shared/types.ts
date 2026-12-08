@@ -481,6 +481,8 @@ export interface TaobaoProductDetailContent {
 }
 
 export interface TaobaoProductCollectionDiagnostics {
+  /** 页面模型明确返回了完整的 SKU 成员表，包括空表。 */
+  skuRosterRead?: boolean;
   usedPageModel: boolean;
   usedDocumentFallback: boolean;
   sources: Record<string, string>;

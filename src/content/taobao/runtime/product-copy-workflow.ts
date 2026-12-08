@@ -1,3 +1,5 @@
+import { detectLoginHostRedirect, detectLoginPopupWidget } from '../dom/login-detector.ts';
+import { mergeCollectedSkus, mergeCollectionParams } from '../../../shared/product-collection-merge.ts';
 import { extensionApi } from '../../../shared/extension-api.ts';
 import type { ProductCopySession, TaobaoProductSnapshot } from '../../../shared/types.ts';
 import {
@@ -14,11 +16,18 @@ function delay(ms: number): Promise<void> {
 }
 
 function mergeSnapshot(primary: TaobaoProductSnapshot, fallback: TaobaoProductSnapshot): TaobaoProductSnapshot {
+  const detailImages = [...new Set([...primary.images.detail, ...fallback.images.detail])];
+  const skuMatrix = primary.sku.matrix.length || primary.diagnostics.skuRosterRead
+    ? mergeCollectedSkus(primary.sku.matrix, fallback.sku.matrix, false)
+    : fallback.sku.matrix;
+  const params = mergeCollectionParams(primary.params, fallback.params);
   const usedDocumentFallback = primary.diagnostics.usedDocumentFallback
     || !primary.title
     || !primary.shop.name
     || primary.images.main.length === 0
-    || primary.sku.matrix.length === 0;
+    || detailImages.length > primary.images.detail.length
+    || params.length > primary.params.length
+    || JSON.stringify(skuMatrix) !== JSON.stringify(primary.sku.matrix);
   return {
     ...primary,
     title: primary.title || fallback.title,
@@ -28,19 +37,19 @@ function mergeSnapshot(primary: TaobaoProductSnapshot, fallback: TaobaoProductSn
     price: { rangeText: primary.price.rangeText || fallback.price.rangeText },
     images: {
       main: primary.images.main.length > 0 ? primary.images.main : fallback.images.main,
-      detail: primary.images.detail.length > 0 ? primary.images.detail : fallback.images.detail,
+      detail: detailImages,
       assets: shouldUseFallbackImageAssets(primary) ? mergeImageAssets(primary.images.assets, fallback.images.assets) : primary.images.assets,
     },
     detail: {
       text: primary.detail.text || fallback.detail.text,
       source: primary.detail.source !== 'none' ? primary.detail.source : fallback.detail.source,
-      images: primary.detail.images.length > 0 ? primary.detail.images : fallback.detail.images,
+      images: detailImages,
     },
-    params: primary.params.length > 0 ? primary.params : fallback.params,
+    params,
     sku: {
       groups: primary.sku.groups.length > 0 ? primary.sku.groups : fallback.sku.groups,
       properties: primary.sku.properties.length > 0 ? primary.sku.properties : fallback.sku.properties,
-      matrix: primary.sku.matrix.length > 0 ? primary.sku.matrix : fallback.sku.matrix,
+      matrix: skuMatrix,
     },
     sales: { text: primary.sales.text || fallback.sales.text },
     delivery: { text: primary.delivery.text || fallback.delivery.text },
@@ -50,6 +59,10 @@ function mergeSnapshot(primary: TaobaoProductSnapshot, fallback: TaobaoProductSn
       sources: {
         ...fallback.diagnostics.sources,
         ...primary.diagnostics.sources,
+        mainImages: primary.images.main.length ? 'pageModel' : fallback.diagnostics.sources.mainImages,
+        sku: primary.sku.matrix.length || primary.diagnostics.skuRosterRead ? 'pageModel' : fallback.diagnostics.sources.sku,
+        detail: primary.detail.source !== 'none' ? primary.detail.source : fallback.detail.source,
+        params: [primary.params.length ? 'pageModel' : '', fallback.params.length ? 'documentDom' : ''].filter(Boolean).join('+') || 'none',
       },
       warnings: Array.from(new Set([...fallback.diagnostics.warnings, ...primary.diagnostics.warnings])),
     },
@@ -91,43 +104,71 @@ function mergeImageAssets(
   return merged;
 }
 
-async function collectProductSnapshot(): Promise<TaobaoProductSnapshot> {
+async function collectProductSnapshot(mode: 'manual' | 'batch'): Promise<TaobaoProductSnapshot> {
   const url = location.href;
+  if (mode === 'manual' && detectLoginHostRedirect().matched) {
+    throw new Error('淘宝已跳转到登录页，请返回商品详情页后再采集');
+  }
   if (!detectTaobaoProductDetailPage(url)) {
     throw new Error('当前页面不是淘宝或天猫商品详情页');
   }
-  const fallback = readTaobaoProductSnapshotFromDocument(document, url);
-  const snapshot = await collectTaobaoProductSnapshotFromSources(fallback, collectTaobaoProductFromPageWorld);
+  const snapshot = await collectTaobaoProductSnapshotFromSources(() => {
+    if (location.href !== url) throw new Error('当前商品已变化，请重新采集');
+    if (mode === 'batch' && detectTaobaoSecurityChallenge().detected) throw new Error('请先完成淘宝页面验证，再采集商品');
+    return readTaobaoProductSnapshotFromDocument(document, url);
+  }, collectTaobaoProductFromPageWorld);
   if (location.href !== url) throw new Error('当前商品已变化，请重新采集');
-  if (!isTaobaoProductSnapshotUseful(snapshot)) {
-    throw new Error('没有读取到可用的淘宝商品数据');
+  if (mode === 'batch' && detectTaobaoSecurityChallenge().detected) throw new Error('请先完成淘宝页面验证，再采集商品');
+  if (!isTaobaoProductSnapshotUseful(snapshot) || (mode === 'manual' && !hasReadableProductData(snapshot))) {
+    if (mode === 'manual' && detectLoginPopupWidget().matched) {
+      throw new Error('当前页面未读取到商品资料，请先处理淘宝登录弹窗');
+    }
+    throw new Error('当前页面未读取到商品资料');
   }
   return snapshot;
 }
 
+// 手动采集以实际读到的商品内容为准，URL 中的 ID 只用于识别商品。
+function hasReadableProductData(snapshot: TaobaoProductSnapshot): boolean {
+  return Boolean(snapshot.title || snapshot.price.rangeText || snapshot.images.main.length ||
+    snapshot.images.detail.length || snapshot.detail.text || snapshot.sku.matrix.length || snapshot.params.length);
+}
+
 export async function collectCurrentProductPage() {
-  const challenge = detectTaobaoSecurityChallenge();
-  if (challenge.detected) throw new Error('请先完成淘宝页面验证，再采集商品');
-  return extensionApi.productCopy.saveCurrentPage(await collectProductSnapshot());
+  return extensionApi.productCopy.saveCurrentPage(await collectProductSnapshot('manual'));
+}
+
+function documentFallback(snapshot: TaobaoProductSnapshot, warning: string): TaobaoProductSnapshot {
+  return {
+    ...snapshot,
+    diagnostics: { ...snapshot.diagnostics, warnings: [...snapshot.diagnostics.warnings, warning] },
+  };
 }
 
 export async function collectTaobaoProductSnapshotFromSources(
-  fallback: TaobaoProductSnapshot,
+  readDocumentFallback: TaobaoProductSnapshot | (() => TaobaoProductSnapshot),
   pageWorldCollector: () => Promise<PageWorldProductPayload>,
 ): Promise<TaobaoProductSnapshot> {
+  const readFallback = () => typeof readDocumentFallback === 'function' ? readDocumentFallback() : readDocumentFallback;
   let pageWorldPayload: PageWorldProductPayload;
   try {
     pageWorldPayload = await pageWorldCollector();
   } catch {
-    return fallback;
+    return documentFallback(readFallback(), '商品快照读取失败，已使用页面可见数据');
   }
-  if (!pageWorldPayload.pageModel) return fallback;
+  const fallback = pageWorldPayload.documentSnapshot ?? readFallback();
   const snapshot = buildTaobaoProductSnapshotFromPageModel({
     pageModel: pageWorldPayload.pageModel,
     url: fallback.identity.url,
     detailContent: pageWorldPayload.detailContent,
   });
-  return mergeSnapshot(snapshot, fallback);
+  if (snapshot.identity.itemId !== fallback.identity.itemId) {
+    return documentFallback(fallback, '页面模型商品 ID 与当前页面不一致，已使用页面可见数据');
+  }
+  const merged = mergeSnapshot(snapshot, fallback);
+  return pageWorldPayload.pageModel
+    ? merged
+    : documentFallback(merged, '源页面未提供可读的商品模型，已保留页面可见数据');
 }
 
 export async function runProductCopyWorkflow(
@@ -141,7 +182,7 @@ export async function runProductCopyWorkflow(
       return;
     }
     await delay(1200);
-    await extensionApi.productCopy.complete(session.id, await collectProductSnapshot());
+    await extensionApi.productCopy.complete(session.id, await collectProductSnapshot('batch'));
   } catch (error) {
     const message = error instanceof Error ? error.message : '淘宝商品采集失败';
     await extensionApi.productCopy.fail(session.id, message).catch(() => {});

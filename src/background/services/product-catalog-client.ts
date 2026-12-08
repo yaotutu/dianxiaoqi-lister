@@ -63,12 +63,12 @@ export async function getCloudProduct(id: string): Promise<ProductCopyRecord> {
     `/products/${encodeURIComponent(id)}`,
   );
   const host = snapshot.identity.platform === 'tmall' ? 'detail.tmall.com' : 'item.taobao.com';
-  const url = `https://${host}/item.htm?id=${snapshot.identity.itemId}`;
+  const url = snapshot.sourceUrl || `https://${host}/item.htm?id=${snapshot.identity.itemId}`;
   return {
     ...snapshot, id, updatedAt, sourceUrl: url,
     identity: { ...snapshot.identity, url },
     images: { ...snapshot.images, assets: [] },
-    diagnostics: { usedPageModel: false, usedDocumentFallback: false, sources: {}, warnings: [] },
+    diagnostics: { usedPageModel: false, usedDocumentFallback: false, sources: {}, warnings: snapshot.collectionWarnings ?? [] },
   };
 }
 

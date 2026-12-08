@@ -452,6 +452,22 @@ test('falls back to DOM snapshot when page-world collection times out', async ()
   assert.equal(snapshot.title, fallback.title);
 });
 
+test('uses the DOM snapshot supplied with the model without reading the live document again', async () => {
+  const documentSnapshot = buildTaobaoProductSnapshotFromPageModel({
+    pageModel, url: 'https://item.taobao.com/item.htm?id=1010211244888',
+  });
+  const snapshot = await collectTaobaoProductSnapshotFromSources(
+    () => { throw new Error('should not read the live document'); },
+    async () => ({
+      documentSnapshot,
+      pageModel,
+      detailContent: { text: '', images: [], source: 'none' },
+    }),
+  );
+  assert.equal(snapshot.identity.itemId, documentSnapshot.identity.itemId);
+  assert.equal(snapshot.title, documentSnapshot.title);
+});
+
 test('does not merge document fallback image assets when page model assets are complete', async () => {
   const fallback = buildTaobaoProductSnapshotFromPageModel({
     pageModel,

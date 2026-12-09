@@ -7,6 +7,8 @@ import type { Account, ProductCopyRecord, ProductCopyStoreUploadResult } from '.
 
 import StoreFreightTemplateDialog from '../store-management/StoreFreightTemplateDialog';
 
+import { runStoreDraftQueue } from './store-draft-upload-queue';
+
 type Store = Pick<Account, 'id' | 'name'>;
 
 interface UploadTaskRow {
@@ -15,7 +17,8 @@ interface UploadTaskRow {
   productTitle: string;
   storeId: string;
   storeName: string;
-  status: 'pending' | 'uploading' | 'failed' | ProductCopyStoreUploadResult['status'];
+  status: 'pending' | 'uploading' | 'failed' | 'stopped' | 'paused' | ProductCopyStoreUploadResult['status'];
+  step?: string;
   wxProductId?: string;
   error?: string;
 }
@@ -32,6 +35,8 @@ const statusLabels: Record<UploadTaskRow['status'], string> = {
   created: '已创建草稿',
   existing: '已有创建记录',
   failed: '失败',
+  stopped: '未开始',
+  paused: '店铺限流',
 };
 
 interface Props {
@@ -49,7 +54,7 @@ function makeTaskKey(productId: string, storeId: string): string {
   return `${productId}::${storeId}`;
 }
 
-/** 展示用户确认的目标店铺，依次提交独立请求并支持单品/多品批量创建微信草稿。 */
+/** 展示用户确认的目标店铺，并发提交独立请求并支持单品/多品批量创建微信草稿。 */
 export default function StoreDraftUploadDialog({ products, source, stores, onClose, onGoStoreManagement, onGoPublishing }: Props) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
@@ -61,7 +66,10 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   const [freightStore, setFreightStore] = useState<Store>();
   const [running, setRunning] = useState(false);
   const [logs, setLogs] = useState<UploadLogLine[]>([]);
-  const [now, setNow] = useState(Date.now);
+  const [concurrency, setConcurrency] = useState(3);
+  const [stopping, setStopping] = useState(false);
+  const runningRef = useRef(false);
+  const stopRequested = useRef(false);
   const logPane = useRef<HTMLDivElement>(null);
   const followLog = useRef(true);
   const [results, setResults] = useState<UploadTaskRow[]>([]);
@@ -69,12 +77,18 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   const isMultiProduct = products.length > 1;
   const targets = mode === 'all' ? stores : stores.filter(store => store.id === selectedId);
   const failedRows = results.filter(row => row.status === 'failed');
+  const queuedRows = results.filter(row => row.status === 'pending');
+  const activeRows = results.filter(row => row.status === 'uploading');
+  const remainingRows = results.filter(row => row.status === 'stopped' || row.status === 'paused');
+  const retryableRows = [...remainingRows, ...failedRows];
+  const orderedRows = [...activeRows, ...failedRows, ...remainingRows, ...queuedRows,
+    ...results.filter(row => row.status === 'created' || row.status === 'existing')];
   const existingRows = results.filter(row => row.status === 'existing');
   const options = stores.map(store => ({ value: store.id, label: store.name }));
   const hasResults = results.length > 0;
 
   const nextTaskStores = hasResults
-    ? stores.filter(store => (failedRows.length > 0 ? failedRows : existingRows).some(row => row.storeId === store.id))
+    ? stores.filter(store => (retryableRows.length > 0 ? retryableRows : existingRows).some(row => row.storeId === store.id))
     : targets;
 
   const appSettingsQuery = useQuery({
@@ -97,19 +111,12 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   const canUpload = products.length > 0 && nextTaskStores.length > 0 && !waitingForTemplates && !incomplete.length && Boolean(effectiveTemplate);
 
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [running]);
-
-  useEffect(() => {
     const pane = logPane.current;
     if (pane && followLog.current) pane.scrollTop = pane.scrollHeight;
   }, [logs]);
 
   function appendLog(store: string, message: string, timestamp = Date.now()) {
     setLogs(lines => [...lines, { timestamp, store, message }]);
-    setNow(Date.now());
   }
 
   function updateRow(rowKey: string, patch: Partial<UploadTaskRow>) {
@@ -117,18 +124,22 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   }
 
   async function runTasks(tasks: Array<{ product: UploadProduct; store: Store }>, force = forceRecreate) {
-    if (!effectiveTemplate || tasks.length === 0) return;
+    if (runningRef.current || !effectiveTemplate || tasks.length === 0) return;
     const chosenTemplate = effectiveTemplate;
+    runningRef.current = true;
+    stopRequested.current = false;
+    setStopping(false);
     setRunning(true);
     followLog.current = true;
-    const requestId = crypto.randomUUID();
-    const storeNames = new Map(stores.map(store => [store.id, store.name]));
     const taskKeys = new Set(tasks.map(task => makeTaskKey(task.product.id, task.store.id)));
+    const progressByRequest = new Map<string, { rowKey: string; storeLabel: string }>();
 
+    // 每条商品×店铺任务使用独立请求 ID，同店并发也能准确归属进度。
     const unsubscribe = extensionApi.productCopy.onStoreUploadProgress(event => {
-      if (event.requestId !== requestId) return;
-      const name = storeNames.get(event.accountId);
-      if (name) appendLog(name, event.message, event.timestamp);
+      const task = progressByRequest.get(event.requestId);
+      if (!task) return;
+      updateRow(task.rowKey, { step: event.message });
+      appendLog(task.storeLabel, event.message, event.timestamp);
     });
 
     setResults(rows => (rows.length === 0
@@ -140,37 +151,56 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
           storeName: store.name,
           status: 'pending',
         }))
-      : rows.map(row => (taskKeys.has(row.rowKey) ? { ...row, status: 'pending', error: undefined, wxProductId: undefined } : row))));
+      : rows.map(row => (taskKeys.has(row.rowKey) ? { ...row, status: 'pending', error: undefined, wxProductId: undefined, step: undefined } : row))));
 
     try {
       const touchedStoreIds = new Set<string>();
       const touchedProductIds = new Set<string>();
 
-      for (const { product, store } of tasks) {
-        const rowKey = makeTaskKey(product.id, store.id);
-        touchedStoreIds.add(store.id);
-        touchedProductIds.add(product.id);
-        updateRow(rowKey, { status: 'uploading', error: undefined });
-        appendLog(store.name, isMultiProduct ? `开始处理「${product.title || product.id}」` : '开始处理这家店铺');
-        try {
-          const settings = settingsByStore.get(store.id)?.data;
-          if (!settings?.expressTemplateId) throw new Error('请先在店铺管理绑定运费模板');
-          const result = await extensionApi.productCopy.uploadToStore(product.id, store.id, requestId, {
-            id: chosenTemplate.id,
-            name: chosenTemplate.name,
-            priceMultiplier: chosenTemplate.priceMultiplier,
-            minSkuPriceFen: chosenTemplate.minSkuPriceFen,
-            expressTemplateId: settings.expressTemplateId,
-          }, { force, forceRefreshCache, source });
-          updateRow(rowKey, { status: result.status, wxProductId: result.productId });
-          appendLog(store.name, result.status === 'created'
-            ? `草稿已创建，微信商品 ID ${result.productId}`
-            : `已有创建记录，微信商品 ID ${result.productId}`);
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : '草稿上传失败';
-          updateRow(rowKey, { status: 'failed', error: reason });
-          appendLog(store.name, `处理失败：${reason}`);
-        }
+      const { pending, pausedStores } = await runStoreDraftQueue(tasks, {
+        concurrency,
+        perStore: 2,
+        storeId: task => task.store.id,
+        shouldStop: () => stopRequested.current,
+        run: async ({ product, store }) => {
+          const rowKey = makeTaskKey(product.id, store.id);
+          const requestId = crypto.randomUUID();
+          const storeLabel = `${store.name} · ${product.id}`;
+          progressByRequest.set(requestId, { rowKey, storeLabel });
+          touchedStoreIds.add(store.id);
+          touchedProductIds.add(product.id);
+          updateRow(rowKey, { status: 'uploading', step: '正在开始上传' });
+          appendLog(storeLabel, '开始上传草稿箱');
+          try {
+            const settings = settingsByStore.get(store.id)?.data;
+            if (!settings?.expressTemplateId) throw new Error('请先在店铺管理绑定运费模板');
+            const result = await extensionApi.productCopy.uploadToStore(product.id, store.id, requestId, {
+              id: chosenTemplate.id,
+              name: chosenTemplate.name,
+              priceMultiplier: chosenTemplate.priceMultiplier,
+              minSkuPriceFen: chosenTemplate.minSkuPriceFen,
+              expressTemplateId: settings.expressTemplateId,
+            }, { force, forceRefreshCache, source });
+            updateRow(rowKey, { status: result.status, wxProductId: result.productId });
+            appendLog(storeLabel, `${statusLabels[result.status]}，微信商品 ID ${result.productId}`);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : '草稿上传失败';
+            updateRow(rowKey, { status: 'failed', error: reason });
+            appendLog(storeLabel, `处理失败：${reason}`);
+            // 仅微信接口明确报告频率限制时暂停该店，平台模型额度错误仍按单条处理。
+            if (/微信小店接口(?: HTTP 429\b|返回错误[^\n]*?(?:频率超限|频率限制|请求过于频繁|api freq out of limit))/iu.test(reason)) {
+              appendLog(storeLabel, '微信接口限流，暂停该店后续任务');
+              return 'pause-store';
+            }
+          } finally {
+            progressByRequest.delete(requestId);
+          }
+        },
+      });
+      for (const { product, store } of pending) {
+        const paused = pausedStores.has(store.id);
+        updateRow(makeTaskKey(product.id, store.id), { status: paused ? 'paused' : 'stopped',
+          step: paused ? '该店铺限流，等待手动继续' : '已停止排队，尚未发送请求' });
       }
 
       for (const storeId of touchedStoreIds) {
@@ -182,6 +212,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
       void queryClient.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
     } finally {
       unsubscribe();
+      runningRef.current = false;
       setRunning(false);
     }
   }
@@ -206,8 +237,6 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
     void runTasks(tasks, forceOverride);
   }
 
-  const currentLog = logs.at(-1);
-  const elapsed = currentLog ? Math.max(0, Math.floor((now - currentLog.timestamp) / 1000)) : 0;
   const totalTasks = products.length * targets.length;
 
   return (
@@ -215,7 +244,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
       <Modal
         open
         title={isMultiProduct ? `批量上传草稿箱（${products.length} 个商品）` : '上传到微信小店草稿箱'}
-        width={760}
+        width={900}
         style={{ top: 16, paddingBottom: 16 }}
         styles={{
           container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
@@ -230,7 +259,9 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
         cancelText="关闭"
         cancelButtonProps={{ disabled: running }}
         okText={hasResults
-          ? (failedRows.length > 0
+          ? (remainingRows.length > 0
+            ? `继续未完成项（${retryableRows.length}）`
+            : failedRows.length > 0
             ? `重试失败项（${failedRows.length}）`
             : existingRows.length > 0
               ? `强制重新创建草稿（${existingRows.length}）`
@@ -238,9 +269,15 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
           : `上传到草稿箱${totalTasks ? `（${totalTasks} 条任务）` : ''}`}
         okButtonProps={{ disabled: !canUpload }}
         confirmLoading={running}
+        footer={(_, { OkBtn, CancelBtn }) => running ? (
+          <Button danger disabled={stopping} onClick={() => {
+            stopRequested.current = true;
+            setStopping(true);
+          }}>{stopping ? '等待已发出的任务完成' : '停止排队'}</Button>
+        ) : <Space><CancelBtn /><OkBtn /></Space>}
         onOk={() => {
           if (hasResults) {
-            if (failedRows.length > 0) retryRows(failedRows, forceRecreate);
+            if (retryableRows.length > 0) retryRows(retryableRows, forceRecreate);
             else if (existingRows.length > 0) retryRows(existingRows, true);
             return;
           }
@@ -260,6 +297,9 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
           {hasResults ? (
             <Space orientation="vertical" size="small" style={{ width: '100%' }}>
               <Space wrap size={4}>
+                <Tag color="processing">执行中 {activeRows.length}</Tag>
+                <Tag>排队 {queuedRows.length}</Tag>
+                {remainingRows.length > 0 && <Tag color="warning">未开始 {remainingRows.length}</Tag>}
                 <Tag color="success">已创建 {results.filter(row => row.status === 'created').length}</Tag>
                 <Tag>已有草稿 {existingRows.length}</Tag>
                 <Tag color={failedRows.length ? 'error' : undefined}>失败 {failedRows.length}</Tag>
@@ -269,7 +309,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
                 size="small"
                 scroll={{ x: 460 }}
                 pagination={{ pageSize: 8, hideOnSinglePage: true }}
-                dataSource={results}
+                dataSource={orderedRows}
                 columns={[
                   ...(isMultiProduct ? [{ title: '商品', dataIndex: 'productTitle', ellipsis: true }] : []),
                   { title: '微信小店', dataIndex: 'storeName', width: 130 },
@@ -283,8 +323,9 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
                     ),
                   },
                   {
-                    title: '微信商品 ID / 失败原因',
-                    render: (_, row) => row.error || row.wxProductId || '—',
+                    title: '当前步骤 / 结果',
+                    ellipsis: true,
+                    render: (_, row) => row.error || row.wxProductId || row.step || '—',
                   },
                 ]}
               />
@@ -332,9 +373,18 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
                   ))}</Space>
                 } />
               )}
+              {!hasResults && totalTasks > 0 && <Typography.Text type="secondary">
+                {products.length} 件商品 × {targets.length} 家店 · 共 {totalTasks} 条任务
+              </Typography.Text>}
               <details>
                 <summary>高级选项{forceRecreate || forceRefreshCache ? '（已启用）' : ''}</summary>
                 <Space orientation="vertical" size={4} style={{ marginTop: 8 }}>
+                  <Space>
+                    <label htmlFor="draft-upload-concurrency">同时上传</label>
+                    <Select id="draft-upload-concurrency" value={concurrency} onChange={setConcurrency}
+                      options={[1, 2, 3, 4, 5].map(value => ({ value, label: `${value} 条任务` }))} />
+                    <Typography.Text type="secondary">同店最多 2 条</Typography.Text>
+                  </Space>
                   {!hasResults && <Checkbox checked={forceRecreate} onChange={event => setForceRecreate(event.target.checked)}>
                     已有创建记录时强制重新创建草稿
                   </Checkbox>}
@@ -347,16 +397,8 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
     </>
         )}
 
-        {currentLog && (
-          <section aria-label="上传进度">
-
-            {running && (
-              <div style={{ marginBlock: 6 }}>
-                <Typography.Text type="secondary">
-                  {currentLog.store} · {currentLog.message}（已等待 {elapsed} 秒）
-                </Typography.Text>
-              </div>
-            )}
+        {logs.length > 0 && (
+          <section aria-label="上传日志">
             <details onToggle={event => {
               const pane = logPane.current;
               if (event.currentTarget.open && pane && followLog.current) pane.scrollTop = pane.scrollHeight;

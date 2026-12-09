@@ -475,6 +475,7 @@ test('does not merge document fallback image assets when page model assets are c
     detailContent: { text: '', images: [], source: 'none' },
     collectedAt: 1700000000000,
   });
+  fallback.images.detail = ['https://img.alicdn.com/unrelated-recommendation.jpg'];
   fallback.images.assets = [{
     url: 'https://img.alicdn.com/decorative-icon.png',
     normalizedUrl: 'https://img.alicdn.com/decorative-icon.png',
@@ -501,6 +502,7 @@ test('does not merge document fallback image assets when page model assets are c
     }),
   );
 
+  assert.deepEqual(snapshot.images.detail, ['https://img.alicdn.com/detail-1.jpg']);
   assert.equal(snapshot.images.assets.some(asset => asset.source === 'documentDom'), false);
   assert.equal(snapshot.images.assets.some(asset => asset.normalizedUrl.includes('decorative-icon')), false);
 });

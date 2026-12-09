@@ -48,11 +48,8 @@ function mergePreviousCollection(current: ProductCopyRecord, previous: ProductCo
     return fallback;
   };
   const hasRows = (rows: readonly unknown[]) => rows.length > 0;
-  const previousDetailUrls = new Set(previous.images.detail);
-  const detailImages = current.images.detail.every(url => previousDetailUrls.has(url))
-    ? previous.images.detail
-    : [...new Set([...current.images.detail, ...previous.images.detail])];
-  if (detailImages.length > current.images.detail.length) warnings.push('详情图读取不完整，已保留上次采集的图片');
+  // 本次详情区读到的图片为准，旧列表可能含历史兜底误采的推荐图。
+  const detailImages = current.images.detail;
 
   const rosterRead = current.diagnostics.skuRosterRead === true;
   const matrix = mergeCollectedSkus(current.sku.matrix, previous.sku.matrix, !rosterRead);
@@ -83,7 +80,7 @@ function mergePreviousCollection(current: ProductCopyRecord, previous: ProductCo
     images: { main, detail: detailImages, assets: [...current.images.assets, ...previousAssets] },
     detail: {
       text: detailText, images: detailImages,
-      source: current.detail.source === 'none' ? previous.detail.source : current.detail.source,
+      source: current.detail.source,
     },
     params,
     sku: {

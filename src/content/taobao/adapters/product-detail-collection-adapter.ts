@@ -301,24 +301,33 @@ function normalizeDetailContent(input: BuildTaobaoProductSnapshotInput): TaobaoP
   };
 }
 
-function readProductImages(root: ParentNode): { mainImages: string[]; detailImages: string[] } {
-  const metaImages = [
-    readMetaContent(root, 'og:image'),
-    readMetaContent(root, 'twitter:image'),
-  ].map(normalizeImageUrl);
-  const allImages = Array.from(root.querySelectorAll('img'))
-    .map(image => normalizeImageUrl(
+/** 详情素材只来自当前商品的详情容器。宽泛的 DOM 兜底会混入推荐商品。 */
+export function findProductDetailRoot(root: ParentNode): Element | null {
+  return root.querySelector('#imageTextInfo-content .descV8-container')
+    ?? root.querySelector('#imageTextInfo-content')
+    ?? root.querySelector('.desc-root');
+}
+
+function readProductImages(root: ParentNode) {
+  const gallery = root.querySelectorAll<HTMLImageElement>(
+    '[class*="thumbnail--"] img, #J_UlThumb img, #J_ImgBooth',
+  );
+  const detailNodes = findProductDetailRoot(root)?.querySelectorAll('img') ?? [];
+  function urls(nodes: Iterable<HTMLImageElement>) {
+    return Array.from(nodes, image => normalizeImageUrl(
       image.getAttribute('data-src')
         || image.getAttribute('data-ks-lazyload')
+        || image.getAttribute('data-original')
+        || image.getAttribute('data-lazy-src')
         || image.getAttribute('src')
         || '',
-    ))
-    .filter(imageLooksLikeProduct);
-  const mainImages = uniqueStrings([...metaImages, ...allImages], 12);
-  const detailImages = uniqueStrings(
-    allImages.filter(url => !mainImages.includes(url) && !isNonProductDetailImageUrl(url)),
-    40,
-  );
+    )).filter(imageLooksLikeProduct);
+  }
+  const metaImages = [readMetaContent(root, 'og:image'), readMetaContent(root, 'twitter:image')]
+    .map(normalizeImageUrl).filter(imageLooksLikeProduct);
+  const mainImages = uniqueStrings([...metaImages, ...urls(gallery)], 12);
+  const detailImages = uniqueStrings(urls(detailNodes)
+    .filter(url => !mainImages.includes(url) && !isNonProductDetailImageUrl(url)), 120);
   return { mainImages, detailImages };
 }
 

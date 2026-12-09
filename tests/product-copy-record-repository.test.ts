@@ -291,9 +291,9 @@ test('retains previously read fields on a partial capture and removes deleted SK
     images: { ...first.images, detail: first.images.detail.slice(1) },
     sku: { ...first.sku, matrix: [{ ...white, priceMoney: undefined, priceText: '' }] },
   }));
-  assert.deepEqual(partial.images.detail, first.images.detail);
+  assert.deepEqual(partial.images.detail, first.images.detail.slice(1));
   assert.deepEqual(partial.sku.matrix.map(sku => sku.priceMoney), [312, 420]);
-  assert.ok(partial.diagnostics.warnings.some(warning => warning.includes('保留上次')));
+  assert.ok(partial.diagnostics.warnings.some(warning => warning.includes('SKU') && warning.includes('沿用上次')));
   const complete = await saveProductCopyRecord(sampleListing({
     collectedAt: first.collectedAt + 2,
     sku: { ...first.sku, matrix: [{ ...black, quantity: -1, priceMoney: 0 }] },

@@ -16,7 +16,7 @@ function delay(ms: number): Promise<void> {
 }
 
 function mergeSnapshot(primary: TaobaoProductSnapshot, fallback: TaobaoProductSnapshot): TaobaoProductSnapshot {
-  const detailImages = [...new Set([...primary.images.detail, ...fallback.images.detail])];
+  const detailImages = primary.images.detail.length ? primary.images.detail : fallback.images.detail;
   const skuMatrix = primary.sku.matrix.length || primary.diagnostics.skuRosterRead
     ? mergeCollectedSkus(primary.sku.matrix, fallback.sku.matrix, false)
     : fallback.sku.matrix;
@@ -25,7 +25,7 @@ function mergeSnapshot(primary: TaobaoProductSnapshot, fallback: TaobaoProductSn
     || !primary.title
     || !primary.shop.name
     || primary.images.main.length === 0
-    || detailImages.length > primary.images.detail.length
+    || (!primary.images.detail.length && detailImages.length > 0)
     || params.length > primary.params.length
     || JSON.stringify(skuMatrix) !== JSON.stringify(primary.sku.matrix);
   return {

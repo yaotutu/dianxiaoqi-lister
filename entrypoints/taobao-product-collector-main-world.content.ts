@@ -1,4 +1,4 @@
-import { readTaobaoProductSnapshotFromDocument } from '../src/content/taobao/adapters/product-detail-collection-adapter';
+import { findProductDetailRoot, readTaobaoProductSnapshotFromDocument } from '../src/content/taobao/adapters/product-detail-collection-adapter';
 import {
   TAOBAO_PRODUCT_COLLECTION_REQUEST_EVENT,
   TAOBAO_PRODUCT_COLLECTION_RESPONSE_EVENT,
@@ -199,8 +199,8 @@ function readImageAssetsFrom(root: ParentNode): TaobaoProductImageAsset[] {
 }
 
 function readRenderedDetailImageAssets(): TaobaoProductImageAsset[] {
-  const detailRoots = Array.from(document.querySelectorAll('#imageTextInfo-content .descV8-container, #imageTextInfo-content, .desc-root'));
-  return uniqueByNormalizedUrl(detailRoots.flatMap(root => readImageAssetsFrom(root)), 120);
+  const root = findProductDetailRoot(document);
+  return root ? uniqueByNormalizedUrl(readImageAssetsFrom(root), 120) : [];
 }
 
 async function readDetailImageAssets(): Promise<TaobaoProductImageAsset[]> {

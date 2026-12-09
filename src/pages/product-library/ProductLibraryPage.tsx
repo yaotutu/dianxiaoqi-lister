@@ -1,28 +1,37 @@
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Descriptions, Drawer, Dropdown, Image, Input, Modal, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Dropdown, Empty, Input, Modal, Popconfirm, Space, Spin, Table, Tag, Typography, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
 import type { ProductLibraryRow } from '../../shared/product-catalog';
 import type { Account } from '../../shared/types';
 import { queryKeys } from '../../query/query-keys';
+import ProductEditor, { ProductVersionDiff } from './ProductEditor';
 import StoreDraftUploadDialog from './StoreDraftUploadDialog';
 
 interface Props {
   source?: 'cloud';
   stores: Pick<Account, 'id' | 'name'>[];
+  onGoCollection?: () => void;
   onGoStoreManagement?: () => void;
   onGoPublishing?: () => void;
 }
 
 /** 本地商品主工作台：浏览、预览、删除商品，并支持单品或勾选多品批量上传草稿箱。 */
-export default function ProductLibraryPage({ source, stores, onGoStoreManagement, onGoPublishing }: Props) {
+export default function ProductLibraryPage({ source, stores, onGoCollection, onGoStoreManagement, onGoPublishing }: Props) {
   const cloud = source === 'cloud';
   const title = cloud ? '云端商品' : '本地商品';
   const queryClient = useQueryClient();
   const [uploadProducts, setUploadProducts] = useState<ProductLibraryRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [previewId, setPreviewId] = useState<string>();
+  const [showDiff, setShowDiff] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  function closePreview() {
+    setPreviewId(undefined);
+    setShowDiff(false);
+    setDirty(false);
+  }
   const [keyword, setKeyword] = useState('');
   const [cloudSearch, setCloudSearch] = useState('');
 
@@ -48,17 +57,15 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
     retry: false,
   });
 
-  const cloudPreview = useQuery({
-    queryKey: ['productCatalog', 'detail', previewId],
-    queryFn: () => extensionApi.productCatalog.get(previewId!),
-    enabled: cloud && Boolean(previewId),
+  const versionsKey = ['productLibrary', 'versions', cloud, previewId];
+  const versions = useQuery({
+    queryKey: versionsKey,
+    queryFn: () => extensionApi.productLibrary.versions(previewId!, cloud),
+    enabled: Boolean(previewId),
     gcTime: 0,
     retry: false,
   });
-
-  const preview = cloud
-    ? cloudPreview.isError ? undefined : cloudPreview.data
-    : products.data?.find(item => item.id === previewId);
+  const preview = versions.isError ? undefined : versions.data?.current;
 
   const importMutation = useMutation({
     mutationFn: extensionApi.productCatalog.import,
@@ -114,6 +121,22 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
   );
   const selectedProducts = records.filter(item => selectedRowKeys.includes(item.id));
 
+  // 空库、初次加载和读取失败各自显示独立状态，避免出现一张不可操作的空表。
+  if (!cloud && (products.isPending || products.isError || records.length === 0)) {
+    return <Card title="本地商品">
+      {products.isError ? (
+        <Alert showIcon type="error" title={products.error.message}
+          action={<Button onClick={() => void products.refetch()}>重试</Button>} />
+      ) : products.isPending ? (
+        <Spin tip="正在读取本地商品"><div style={{ minHeight: 100 }} /></Spin>
+      ) : (
+        <Empty description="暂无本地商品">
+          {onGoCollection && <Button type="primary" onClick={onGoCollection}>去采集商品</Button>}
+        </Empty>
+      )}
+    </Card>;
+  }
+
   return (
     <div className="workspace-page">
       <Card
@@ -147,6 +170,7 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
           size="small"
           loading={currentQuery.isPending || (cloud && keyword.trim() !== cloudSearch)}
           dataSource={visibleRecords}
+          locale={{ emptyText: search ? '没有匹配的商品' : '暂无商品' }}
           tableLayout="auto"
           scroll={{ x: 1000 }}
           pagination={{ pageSize: 10 }}
@@ -223,35 +247,51 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
         )}
       </Card>
 
-      <Drawer open={Boolean(previewId)} title="商品预览" size="large" onClose={() => setPreviewId(undefined)}>
-        {cloud && previewId && cloudPreview.isPending && <Spin />}
-        {cloud && cloudPreview.error && <Alert showIcon type="error" title={cloudPreview.error.message} />}
-        {preview && <Space vertical size="middle">
+      <Modal open={Boolean(previewId)} title={showDiff ? '对比采集原稿' : '商品详情'}
+        width="min(1440px, calc(100vw - 80px))" onCancel={closePreview} destroyOnHidden
+        closable={!dirty} keyboard={!dirty} mask={{ closable: !dirty }}
+        style={{ top: 24, paddingBottom: 24 }}
+        styles={{
+          container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 48px)' },
+          body: { overflowY: 'auto', minHeight: 0 },
+          footer: { flexShrink: 0 },
+        }}
+        footer={<Space>
+          {dirty ? <Popconfirm title="放弃尚未保存的修改？" onConfirm={closePreview} okText="放弃修改">
+            <Button>关闭</Button>
+          </Popconfirm> : <Button onClick={closePreview}>关闭</Button>}
+          {versions.data?.original && <Button disabled={dirty} onClick={() => setShowDiff(value => !value)}>
+            {showDiff ? '返回商品详情' : '对比采集原稿'}
+          </Button>}
+          {!showDiff && preview && <Button disabled={dirty} onClick={() => {
+            setUploadProducts([preview]); closePreview();
+          }}>上传草稿箱</Button>}
+          {!showDiff && versions.data?.canEdit &&
+            <Button type="primary" htmlType="submit" form="product-edit-form" disabled={!dirty}>保存修改</Button>}
+        </Space>}>
+        {previewId && versions.isPending && <Spin />}
+        {versions.error && <Alert showIcon type="error" title={versions.error.message} />}
+        {preview && versions.data && <div hidden={showDiff}>
           {preview.missingFields.length > 0 && <Alert type="warning" showIcon title="采集数据有缺项"
             description={preview.missingFields.map(field => collectionFieldLabels[field] ?? field).join('、')} />}
-          {preview.diagnostics.warnings.length > 0 && <Alert type="info" showIcon title="采集记录"
-            description={<ul>{preview.diagnostics.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>} />}
-          <Descriptions column={1} items={[
-            { key: 'title', label: '商品', children: preview.title },
-            { key: 'price', label: '价格', children: preview.price.rangeText },
-            { key: 'sourceCategoryId', label: '淘宝商品类目 ID', children: preview.category.source?.id || '未采集到' },
-            { key: 'sourceCategoryPath', label: '淘宝类目路径', children: preview.category.source?.path?.join(' / ') || '未采集到' },
-            ...(preview.category.source?.rootId ? [
-              { key: 'sourceRootCategoryId', label: '淘宝根类目 ID', children: preview.category.source.rootId },
-            ] : []),
-            { key: 'sku', label: '规格', children: `${preview.sku.matrix.length} 个 SKU` },
-            ...preview.params.map((param, index) => ({ key: `param-${index}`, label: param.name, children: param.value })),
-          ]} />
-          <Image.PreviewGroup>
-            <Space wrap>{preview.images.main.map((url, index) => <Image key={`${index}:${url}`} width={88} src={url} />)}</Space>
-          </Image.PreviewGroup>
-          {preview.detail.text && <div>{preview.detail.text}</div>}
-          <Image.PreviewGroup>
-            <Space wrap>{preview.images.detail.map((url, index) => <Image key={`${index}:${url}`} width={88} src={url} />)}</Space>
-          </Image.PreviewGroup>
-          <Button type="primary" onClick={() => { setUploadProducts([preview]); setPreviewId(undefined); }}>上传草稿箱</Button>
-        </Space>}
-      </Drawer>
+          {preview.diagnostics.warnings.length > 0 && <details style={{ marginTop: 8 }}>
+            <summary>采集记录</summary>
+            <ul>{preview.diagnostics.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+          </details>}
+          <ProductEditor key={preview.id} product={preview} cloud={cloud} archivedImages={versions.data.archivedImages}
+            onDirty={setDirty} save={versions.data.canEdit ? async (content, updatedAt) => {
+              await extensionApi.productLibrary.edit(preview.id, cloud, updatedAt, content);
+              const latest = await queryClient.fetchQuery({
+                queryKey: versionsKey, queryFn: () => extensionApi.productLibrary.versions(preview.id, cloud), staleTime: 0,
+              });
+              void queryClient.invalidateQueries({ queryKey: cloud ? ['productCatalog', 'products'] : queryKeys.productCopy.list });
+              message.success('商品已保存');
+              return latest.current.updatedAt;
+            } : undefined} />
+        </div>}
+        {preview && showDiff && versions.data?.original &&
+          <ProductVersionDiff current={preview} original={versions.data.original} />}
+      </Modal>
 
       {uploadProducts.length > 0 && (
         <StoreDraftUploadDialog

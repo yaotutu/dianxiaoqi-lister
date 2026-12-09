@@ -116,6 +116,7 @@ const Layout: React.FC = () => {
                 {activeModule === 'productLibrary' && (
                   <ProductLibraryWorkspace
                     stores={accounts}
+                    onGoCollection={() => setActiveModule('productCollection')}
                     onGoStoreManagement={goStoreManagement}
                     onGoPublishing={goProductPublishing}
                   />

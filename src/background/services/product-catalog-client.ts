@@ -1,3 +1,4 @@
+import { parseEditableProduct, type EditableProduct, type ProductVersions } from '../../shared/editable-product.ts';
 import { requestWishop } from './wishop-transport.ts';
 import type { CatalogSnapshot, ProductCatalogPageResult } from '../../shared/product-catalog.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
@@ -23,9 +24,10 @@ export async function requestCatalog(
   connection: NonNullable<Awaited<ReturnType<typeof getCatalogConnection>>>,
   path: string,
   body?: string,
+  method = body ? 'POST' : 'GET',
 ) {
   return requestWishop(`${connection.baseUrl}/v1/product-catalog${path}`, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: { Authorization: `Bearer ${connection.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body,
     redirect: 'error',
@@ -64,9 +66,9 @@ export function listSharedProducts(after?: string, search?: string): Promise<Pro
 }
 
 /** 每次读取详情都用当前凭据向服务端取最新版本。 */
-export async function getCloudProduct(id: string): Promise<ProductCopyRecord> {
+export async function getCloudProductVersions(id: string): Promise<ProductVersions> {
   if (!/^(taobao|tmall):\d{1,32}$/u.test(id)) throw new Error('共享商品 ID 无效');
-  const { snapshot, assets, updatedAt } = await readCatalog<{ snapshot: CatalogSnapshot; assets: Record<string, string>; updatedAt: number }>(
+  const { snapshot, original, assets, updatedAt, canEdit } = await readCatalog<{ snapshot: CatalogSnapshot; original?: EditableProduct; assets: Record<string, string>; updatedAt: number; canEdit: boolean }>(
     `/products/${encodeURIComponent(id)}`,
   );
   const host = snapshot.identity.platform === 'tmall' ? 'detail.tmall.com' : 'item.taobao.com';
@@ -78,12 +80,32 @@ export async function getCloudProduct(id: string): Promise<ProductCopyRecord> {
     diagnostics: { usedPageModel: false, usedDocumentFallback: false, sources: {}, warnings: snapshot.collectionWarnings ?? [] },
   };
   cloudImageIndexes.set(product, assets);
-  return product;
+  return { current: product, original, canEdit, archivedImages: assets };
+}
+
+export async function getCloudProduct(id: string) {
+  return (await getCloudProductVersions(id)).current;
+}
+
+export async function editCloudProduct(id: string, updatedAt: number, input: unknown) {
+  if (!/^(taobao|tmall):\d{1,32}$/u.test(id)) throw new Error('共享商品 ID 无效');
+  const connection = await getCatalogConnection();
+  if (!connection) throw new Error('请先配置云服务账号');
+  const content = parseEditableProduct(input);
+  const result = await requestCatalog(connection, `/products/${encodeURIComponent(id)}`, JSON.stringify({ content, updatedAt }), 'PATCH');
+  if (!result.ok) {
+    const payload = await result.json().catch(() => undefined) as { error?: { message?: string } } | undefined;
+    throw new Error(payload?.error?.message || '云端商品保存失败');
+  }
 }
 
 export async function readCatalogImage(product: ProductCopyRecord, sourceUrl: string): Promise<Blob | undefined> {
   const hash = cloudImageIndexes.get(product)?.[sourceUrl];
-  if (!hash || !/^[a-f0-9]{64}$/u.test(hash)) return;
+  return hash ? readCatalogImageByHash(hash) : undefined;
+}
+
+export async function readCatalogImageByHash(hash: string): Promise<Blob | undefined> {
+  if (!/^[a-f0-9]{64}$/u.test(hash)) return;
   const connection = await getCatalogConnection();
   if (!connection) return;
   const response = await requestCatalog(connection, `/assets/${hash}`);
@@ -94,8 +116,8 @@ export async function readCatalogImage(product: ProductCopyRecord, sourceUrl: st
 /** 显式导入保留已有本地版本，导入不重复触发同步。 */
 export async function importSharedProduct(id: string): Promise<void> {
   const listing = await getCloudProduct(id);
-  await extensionDb.transaction('rw', extensionDb.productCopyRecords, async () => {
-    if (!await extensionDb.productCopyRecords.get(id)) await extensionDb.productCopyRecords.add(listing);
+  await extensionDb.transaction('rw', extensionDb.productLibraryRecords, async () => {
+    if (!await extensionDb.productLibraryRecords.get(id)) await extensionDb.productLibraryRecords.add({ id, updatedAt: listing.updatedAt, original: listing });
     else throw new Error('本地已有该商品，可以直接上架');
   });
 }

@@ -1,3 +1,4 @@
+import { editableFields, parseEditableProduct } from '../../shared/editable-product.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
 import type { ProductCopyRecord, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
 import { collectionFieldLabels } from '../../shared/product-collection-fields.ts';
@@ -95,16 +96,18 @@ function mergePreviousCollection(current: ProductCopyRecord, previous: ProductCo
 export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<ProductCopyRecord> {
   const now = Date.now();
   const id = collectionId(input);
-  const records = extensionDb.productCopyRecords;
+  const records = extensionDb.productLibraryRecords;
   const outbox = extensionDb.productCatalogOutbox;
   const save = async (sync: boolean) => {
-    const existing = await records.get(id);
+    const row = await records.get(id);
+    if (row?.edited) return { listing: row.edited };
+    const existing = row?.original;
     const current = { ...input, id, updatedAt: input.updatedAt || now, collectedAt: input.collectedAt || now };
     // 并发保存时，迟到的旧结果不能覆盖新的一次采集。
     if (existing && current.collectedAt < existing.collectedAt) return { listing: existing };
     const listing = withCollectionGaps(existing ? mergePreviousCollection(current, existing) : current);
     const task = sync ? createCatalogSubmission(listing) : null;
-    await records.put(listing);
+    await records.put({ id, updatedAt: listing.updatedAt, original: listing });
     if (task) await outbox.add(task);
     return { listing, task };
   };
@@ -124,18 +127,41 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
 }
 
 export async function listProductCopyRecords(): Promise<ProductCopyRecord[]> {
-  const listings = await extensionDb.productCopyRecords
+  const listings = await extensionDb.productLibraryRecords
     .orderBy('updatedAt')
     .reverse()
     .toArray();
-  return listings.map(withCollectionGaps);
+  return listings.map(row => withCollectionGaps(row.edited ?? row.original));
 }
 
 export async function getProductCopyRecord(id: string): Promise<ProductCopyRecord | null> {
-  const listing = await extensionDb.productCopyRecords.get(id);
-  return listing ? withCollectionGaps(listing) : null;
+  const listing = await extensionDb.productLibraryRecords.get(id);
+  return listing ? withCollectionGaps(listing.edited ?? listing.original) : null;
 }
 
 export async function removeProductCopyRecord(id: string): Promise<void> {
-  await extensionDb.productCopyRecords.delete(id);
+  await extensionDb.productLibraryRecords.delete(id);
+}
+
+export async function getLocalProductVersions(id: string) {
+  const row = await extensionDb.productLibraryRecords.get(id);
+  if (!row) throw new Error('本地商品不存在');
+  return { current: withCollectionGaps(row.edited ?? row.original),
+    original: row.edited ? editableFields(row.original) : undefined, canEdit: true };
+}
+
+export async function editLocalProduct(id: string, updatedAt: number, input: unknown) {
+  const content = parseEditableProduct(input);
+  const table = extensionDb.productLibraryRecords;
+  await extensionDb.transaction('rw', table, async () => {
+    const row = await table.get(id);
+    if (!row) throw new Error('本地商品不存在');
+    if (row.updatedAt !== updatedAt) throw new Error('商品已更新，请重新打开后编辑');
+    const next = Math.max(Date.now(), updatedAt + 1);
+    const urls = new Set([...content.images.main, ...content.images.detail, ...content.sku.matrix.map(item => item.imageUrl)]);
+    const edited = withCollectionGaps({ ...row.original, ...content, updatedAt: next,
+      images: { ...content.images, assets: row.original.images.assets.filter(asset => urls.has(asset.normalizedUrl)) },
+    });
+    await table.put({ ...row, edited, updatedAt: next });
+  });
 }

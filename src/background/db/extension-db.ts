@@ -104,7 +104,7 @@ export class ExtensionDb extends Dexie {
   accountWorkspaces!: Table<AccountWorkspaceRecord, string>;
   accountLogs!: Table<AccountLogRecord, string>;
   accountSyncStates!: Table<AccountSyncStateRecord, string>;
-  productCopyRecords!: Table<ProductCopyRecord, string>;
+  productLibraryRecords!: Table<{ id: string; updatedAt: number; original: ProductCopyRecord; edited?: ProductCopyRecord }, string>;
   productCopyCreatedProducts!: Table<ProductCopyCreatedProductRecord, string>;
   productPublishingAttempts!: Table<ProductPublishingAttempt, string>;
   productCopyDefaultSettings!: Table<ProductCopyDefaultSettings, string>;
@@ -144,6 +144,7 @@ export class ExtensionDb extends Dexie {
     });
     this.version(6).stores({ shopBackupTasks: null });
     this.version(7).stores({ diagnosticLogs: '++id, timestamp' });
+    this.version(8).stores({ productCopyRecords: null, productLibraryRecords: 'id, updatedAt' });
   }
 }
 

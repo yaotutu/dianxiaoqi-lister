@@ -1,3 +1,4 @@
+import type { EditableProduct, ProductVersions } from './editable-product.ts';
 import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
@@ -82,6 +83,9 @@ export interface RuntimeChannels {
   'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: import('./types.ts').ProductCopyBatch };
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
+  'productLibrary:previewImage': { args: [url: string, cloud: boolean, hash?: string]; result: string | null };
+  'productLibrary:versions': { args: [id: string, cloud: boolean]; result: ProductVersions };
+  'productLibrary:edit': { args: [id: string, cloud: boolean, updatedAt: number, content: EditableProduct]; result: void };
   'productCatalog:access': { args: []; result: boolean };
   'productCatalog:get': { args: [id: string]; result: ProductCopyRecord };
   'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };

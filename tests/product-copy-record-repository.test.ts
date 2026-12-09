@@ -160,7 +160,7 @@ test('flags source category gaps on save and when reading previously collected p
   const saved = await saveProductCopyRecord(listing);
   assert.ok(saved.missingFields.includes('sourceCategory'));
 
-  await extensionDb.productCopyRecords.put({ ...saved, category: { source: { id: '200' } }, missingFields: [] });
+  await extensionDb.productLibraryRecords.put({ id: saved.id, updatedAt: saved.updatedAt, original: { ...saved, category: { source: { id: '200' } }, missingFields: [] } });
   const [old] = await listProductCopyRecords();
   assert.ok(old.missingFields.includes('sourceCategoryPath'));
   assert.ok(!old.missingFields.includes('sourceCategory'));
@@ -300,4 +300,21 @@ test('retains previously read fields on a partial capture and removes deleted SK
     diagnostics: { ...first.diagnostics, skuRosterRead: true },
   }));
   assert.deepEqual(complete.sku.matrix.map(sku => [sku.skuId, sku.quantity, sku.priceMoney]), [[black.skuId, -1, 0]]);
+});
+
+
+test('stores only the original and current edit and preserves them when collecting again', async () => {
+  await resetDb();
+  const { editLocalProduct, getLocalProductVersions } = await import('../src/background/store/product-copy-record-repository.ts');
+  const original = await saveProductCopyRecord(sampleListing());
+  await editLocalProduct(original.id, original.updatedAt, { ...original, title: '第一次编辑' });
+  const first = await getLocalProductVersions(original.id);
+  await assert.rejects(editLocalProduct(original.id, original.updatedAt, original), /商品已更新/);
+  await editLocalProduct(original.id, first.current.updatedAt, { ...first.current, title: '最终编辑版' });
+  await saveProductCopyRecord(sampleListing({ title: '重新采集', collectedAt: original.collectedAt + 1 }));
+  const versions = await getLocalProductVersions(original.id);
+  assert.equal(versions.original?.title, original.title);
+  assert.equal(versions.current.title, '最终编辑版');
+  assert.equal((await listProductCopyRecords())[0]?.title, '最终编辑版');
+  assert.equal(await extensionDb.productLibraryRecords.count(), 1);
 });

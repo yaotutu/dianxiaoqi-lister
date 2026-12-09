@@ -1,3 +1,4 @@
+import type { EditableProduct } from './editable-product.ts';
 import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
 /** 上货工作台的类型化 IPC 调用和事件订阅。 */
@@ -104,6 +105,12 @@ export const extensionApi = {
   shopCollection: {
     collect: (command: { url: string } | { taskId: string }) => invoke('shopCollection:collect', command),
     finish: (taskId: string) => invoke('shopCollection:finish', taskId),
+  },
+  productLibrary: {
+    previewImage: (url: string, cloud: boolean, hash?: string) => invoke('productLibrary:previewImage', url, cloud, hash),
+    versions: (id: string, cloud: boolean) => invoke('productLibrary:versions', id, cloud),
+    edit: (id: string, cloud: boolean, updatedAt: number, content: EditableProduct) =>
+      invoke('productLibrary:edit', id, cloud, updatedAt, content),
   },
   productCatalog: {
     access: () => invoke('productCatalog:access'),

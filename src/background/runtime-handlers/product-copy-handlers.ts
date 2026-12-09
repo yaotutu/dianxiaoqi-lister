@@ -1,5 +1,7 @@
+import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
+import { editLocalProduct, getLocalProductVersions } from '../store/product-copy-record-repository.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
-import { checkCloudProductAccess, getCloudProduct, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
+import { checkCloudProductAccess, editCloudProduct, getCloudProductVersions, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
 import { readProductCopyBatch, updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
@@ -129,6 +131,26 @@ export function createProductCopyRuntimeHandlers(
       const localDraft = await getProductCopyCreatedProduct(accountId, copyId);
       if (localDraft?.productId !== productId) throw new Error('该微信商品与当前店铺和本地商品的上架记录不匹配');
       return runSingleAuditPublication(accountId, productId, action);
+    },
+    async 'productLibrary:previewImage'([url, cloud, hash]) {
+      if (typeof url !== 'string' || typeof cloud !== 'boolean') return null;
+      const image = cloud ? (typeof hash === 'string' ? await readCatalogImageByHash(hash) : undefined)
+        : await readProductCopyImage(url);
+      if (!image?.size || !/^image\/(?:jpeg|png|webp|gif|bmp|avif)$/iu.test(image.type)) return null;
+      const bytes = new Uint8Array(await image.arrayBuffer());
+      let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      return `data:${image.type};base64,${btoa(binary)}`;
+    },
+    async 'productLibrary:versions'([id, cloud]) {
+      if (typeof id !== 'string' || typeof cloud !== 'boolean') throw new Error('商品参数无效');
+      return cloud ? getCloudProductVersions(id) : getLocalProductVersions(id);
+    },
+    async 'productLibrary:edit'([id, cloud, updatedAt, content]) {
+      if (typeof id !== 'string' || typeof cloud !== 'boolean' || typeof updatedAt !== 'number') throw new Error('商品参数无效');
+      await (cloud ? editCloudProduct : editLocalProduct)(id, updatedAt, content);
     },
     async 'productCatalog:access'() {
       return checkCloudProductAccess();

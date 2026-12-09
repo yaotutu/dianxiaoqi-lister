@@ -51,7 +51,7 @@ async function handleMessage(
 ): Promise<unknown> {
   const routedHandler = runtimeRouter.resolve(channel);
   if (!routedHandler) throw new Error(`Unknown runtime channel: ${channel}`);
-  if (channel.startsWith('diagnostics:')) return routedHandler(args, sender);
+  if (channel.startsWith('diagnostics:') || channel === 'productLibrary:previewImage') return routedHandler(args, sender);
 
   const group = channel.split(':', 1)[0];
   const domain: ActivityLogDomain = group === 'accounts' || group === 'config' ? 'store'

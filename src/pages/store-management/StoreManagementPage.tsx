@@ -133,17 +133,18 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
             rowKey="id"
             dataSource={accounts}
             pagination={false}
-            size="middle"
+            size="small"
             scroll={{ x: 780 }}
             columns={[
               {
                 title: '店铺名',
                 dataIndex: 'name',
+                ellipsis: true,
               },
               {
                 title: 'AppID',
-                dataIndex: ['config', 'appId'],
-                render: (appId: string) => <code style={{ fontSize: 12 }}>{appId || '—'}</code>,
+                width: 235,
+                render: (_, store) => store.config.appId ? <Typography.Text copyable>{store.config.appId}</Typography.Text> : '—',
               },
               {
                 title: '微信运费模板',
@@ -157,7 +158,7 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
                     ? name || (freight?.isFetching ? '正在读取名称' : '已绑定，名称暂不可用')
                     : template?.isPending ? '读取中' : '未绑定';
                   return (
-                    <Space>
+                    <Space size={4}>
                       <Tag color={id ? 'success' : 'warning'}>{label}</Tag>
                       <Button size="small" onClick={() => setFreightStore(record)}>{id ? '更换' : '绑定运费模板'}</Button>
                     </Space>

@@ -9,8 +9,20 @@ const domains = { productCopy: '采集与上货', productAudit: '草稿与提审
   orders: '订单', compliance: '合规', scheduler: '任务' };
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 
+const traceFields = new Set(['copyId', 'productId', 'runId', 'taskId', 'requestId', 'accountId']);
+
+const fieldLabels: Record<string, string> = {
+  channel: '操作', copyId: '来源商品 ID', productId: '商品 ID', accountId: '店铺 ID',
+  shopAppId: '微信店铺 AppID', taskId: '任务 ID', runId: '执行 ID', requestId: '请求 ID',
+  errorCode: '错误码', errcode: '错误码', httpStatus: 'HTTP 状态', status: '状态',
+  endpoint: '接口', stage: '阶段', errorKind: '错误类型', reason: '原因',
+  durationMs: '耗时（毫秒）', imageIndex: '图片序号', imageCount: '图片总数',
+  role: '图片用途', imageSource: '图片来源', imageHost: '图片域名',
+};
+
 export default function DiagnosticsPage() {
   const [filter, setFilter] = useState<DiagnosticFilter>({});
+  const [searchText, setSearchText] = useState('');
   const [hours, setHours] = useState<number>();
   const entries = useQuery({
     queryKey: ['diagnostics', filter, hours],
@@ -18,6 +30,12 @@ export default function DiagnosticsPage() {
     refetchInterval: 5000,
   });
   const data = entries.data ?? [];
+
+  function trace(value: string) {
+    setSearchText(value);
+    // 追踪同一对象时一起显示开始、结束和失败记录。
+    setFilter({ search: value });
+  }
 
   function exportLogs() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -39,21 +57,69 @@ export default function DiagnosticsPage() {
         <Select aria-label="日志级别" placeholder="全部级别" allowClear value={filter.level}
           onChange={level => setFilter(previous => ({ ...previous, level }))} options={options(levels)} style={{ width: 130 }} />
         <Input.Search aria-label="搜索日志" placeholder="商品 ID、任务 ID 或关键字" allowClear
+          value={searchText} onChange={event => setSearchText(event.target.value)}
           onSearch={search => setFilter(previous => ({ ...previous, search }))} style={{ width: 255 }} />
         <Button onClick={() => void entries.refetch()}>刷新</Button>
       </Space>
       <Table<DiagnosticEntry> rowKey={row => row.id!} dataSource={data} loading={entries.isPending}
-        size="small" scroll={{ x: 760 }} pagination={{ pageSize: 20 }}
+        size="small" tableLayout="fixed" scroll={{ x: 1310 }}
+        expandable={{
+          rowExpandable: row => Boolean(Object.keys(row.metadata).length),
+          expandRowByClick: true,
+          expandedRowRender: row => (
+            <Space orientation="vertical" size="small" style={{ width: '100%', overflowWrap: 'anywhere' }}>
+              <Typography.Text copyable={{ text: JSON.stringify(row, null, 2) }}>复制这条日志</Typography.Text>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '4px 16px' }}>
+                {Object.entries(row.metadata).map(([key, value]) => (
+                  <div key={key}>
+                    <Typography.Text type="secondary" title={key}>{fieldLabels[key] ?? key} </Typography.Text>
+                    {traceFields.has(key)
+                      ? <Typography.Link onClick={() => trace(String(value))}>{String(value)}</Typography.Link>
+                      : <Typography.Text>{String(value)}</Typography.Text>}
+                  </div>
+                ))}
+              </div>
+            </Space>
+          ),
+        }} pagination={{ pageSize: 20 }}
         columns={[
           { title: '时间', width: 165, render: (_, row) => new Date(row.timestamp).toLocaleString('zh-CN') },
           { title: '级别', width: 80, render: (_, row) => <Tag color={row.level === 'error' ? 'red' : row.level === 'warn' ? 'orange' : 'blue'}>{levels[row.level]}</Tag> },
           { title: '功能', width: 120, render: (_, row) => domains[row.domain] },
-          { title: '事件', render: (_, row) => <div style={{ overflowWrap: 'anywhere' }}>
-            <div>{row.message}</div>
-            <Typography.Text type="secondary">{row.component}
-              {Object.entries(row.metadata).map(([key, value]) => ` · ${key}=${value}`)}
-            </Typography.Text>
-          </div> },
+          {
+            title: '事件 / 失败原因',
+            ellipsis: true,
+            render: (_, row) => [row.message, row.metadata.reason].filter(Boolean).join(' · '),
+          },
+          {
+            title: '来源商品 / 商品 ID',
+            width: 184,
+            ellipsis: { showTitle: false },
+            render: (_, row) => {
+              const id = row.metadata.copyId ?? row.metadata.productId;
+              return id === undefined ? '—' : <Typography.Link title={`筛选商品 ${id}`}
+                onClick={event => { event.stopPropagation(); trace(String(id)); }}>{String(id)}</Typography.Link>;
+            },
+          },
+          {
+            title: '操作 / 阶段',
+            width: 230,
+            ellipsis: true,
+            render: (_, row) => [
+              row.metadata.channel ?? row.metadata.stage ?? row.component,
+              row.metadata.imageIndex !== undefined ? `图 ${row.metadata.imageIndex}/${row.metadata.imageCount ?? '?'}` : undefined,
+            ].filter(Boolean).join(' · '),
+          },
+          {
+            title: '错误码 / 状态',
+            width: 136,
+            ellipsis: true,
+            render: (_, row) => [
+              row.metadata.errorCode ?? row.metadata.errcode,
+              row.metadata.httpStatus ?? row.metadata.status,
+            ].filter(value => value !== undefined).join(' / ') || '—',
+          },
+          { title: '耗时', width: 90, render: (_, row) => row.metadata.durationMs === undefined ? '—' : `${row.metadata.durationMs} ms` },
         ]} />
     </Card>
   </div>;

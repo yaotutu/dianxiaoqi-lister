@@ -28,7 +28,7 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '
 type AuditLogRow = { key: number; timestamp: number; log: ProductAuditRunItem };
 
 /** 按实际发生日期分组。批次内沿用后台的追加顺序。 */
-function groupExecutionLogs(runs: ProductAuditRun[]) {
+function groupExecutionLogs(runs: ProductAuditRun[], failuresOnly: boolean) {
   const days = new Map<string, Map<string, { run: ProductAuditRun; rows: AuditLogRow[] }>>();
   for (const run of runs) {
     const rows = [...run.items];
@@ -37,6 +37,7 @@ function groupExecutionLogs(runs: ProductAuditRun[]) {
       operation: run.pendingOperation, outcome: 'running', timestamp: run.pendingStartedAt,
     });
     rows.forEach((log, key) => {
+      if (failuresOnly && log.outcome !== 'failed' && log.outcome !== 'unconfirmed' && log.publication?.state !== 'rejected') return;
       const timestamp = log.timestamp ?? run.startedAt;
       const day = dayFormat.format(timestamp);
       const batches = days.get(day) ?? new Map();
@@ -50,13 +51,16 @@ function groupExecutionLogs(runs: ProductAuditRun[]) {
 }
 
 /** Manager 的单账号提审视图使用父级账号。Lister 在同一处工具栏提供店铺选择。 */
-export default function ProductAuditPage({ accounts }: { accounts: Account[] }) {
-  const [selectedAccount, setSelectedAccount] = useState<string>();
+export default function ProductAuditPage({ accounts, selectedAccount, onShopChange }: {
+  accounts: Account[];
+  selectedAccount?: string;
+  onShopChange: (id: string) => void;
+}) {
   const accountId = accounts.find(account => account.id === selectedAccount)?.id ?? accounts[0]?.id;
   return (
     <div className="workspace-page">
       {accountId
-        ? <ShopAudit key={accountId} accountId={accountId} accounts={accounts} onShopChange={setSelectedAccount} />
+        ? <ShopAudit key={accountId} accountId={accountId} accounts={accounts} onShopChange={onShopChange} />
         : <Alert title="请先在店铺管理中绑定微信小店" type="info" />}
     </div>
   );
@@ -69,6 +73,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
 }) {
   const client = useQueryClient();
   const [deleteFailedDrafts, setDeleteFailedDrafts] = useState(false);
+  const [failuresOnly, setFailuresOnly] = useState(false);
   const [openedDays, setOpenedDays] = useState<Record<string, boolean>>({});
   const runsKey = queryKeys.productAudit.runs(accountId);
   const quotaKey = queryKeys.productAudit.quota(accountId);
@@ -98,7 +103,7 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
   });
   const error = start.error ?? stop.error ?? check.error ?? runs.error;
   const result = latest?.result;
-  const logDays = groupExecutionLogs(runs.data ?? []);
+  const logDays = groupExecutionLogs(runs.data ?? [], failuresOnly);
   const today = dayFormat.format(Date.now());
   const displayedSubmittedCount = activeRun?.items.filter(item => item.outcome === 'submitted').length ?? 0;
   const displayedDeletedCount = activeRun?.items.filter(item => item.outcome === 'deleted').length ?? 0;
@@ -109,12 +114,15 @@ function ShopAudit({ accountId, accounts, onShopChange }: {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexShrink: 0 }}>
         <span style={{ fontWeight: 500 }}>执行记录</span>
-        <Button size="small" type="text" icon={<ReloadOutlined />} aria-label="刷新执行记录"
+        <Space wrap size="small">
+          <Checkbox checked={failuresOnly} onChange={event => setFailuresOnly(event.target.checked)}>只看失败和待确认</Checkbox>
+          <Button size="small" type="text" icon={<ReloadOutlined />} aria-label="刷新执行记录"
           onClick={() => { void runs.refetch(); void quota.refetch(); }} />
+        </Space>
       </div>
       <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
         {logDays.length === 0 ? (
-          <div style={{ color: '#999', textAlign: 'center', padding: 32 }}>暂无记录</div>
+          <div style={{ color: '#999', textAlign: 'center', padding: 32 }}>{failuresOnly ? '暂无失败或待确认记录' : '暂无记录'}</div>
         ) : (
           <Collapse size="small"
             activeKey={logDays.filter(([day]) => openedDays[day] ?? day === today).map(([day]) => day)}

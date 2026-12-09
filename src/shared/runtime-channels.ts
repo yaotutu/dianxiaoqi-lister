@@ -1,3 +1,4 @@
+import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
@@ -124,6 +125,9 @@ export interface RuntimeChannels {
   'taobaoLogin:reportFromContent': { args: [snapshot: TaobaoLoginSnapshot]; result: void };
   'taobaoLogin:openLoginPage': { args: []; result: void };
 
+  'settings:getUserModel': { args: []; result: UserModelConfiguration | null };
+  'settings:saveUserModel': { args: [input: UserModelInput]; result: UserModelConfiguration | null };
+  'settings:removeUserModel': { args: []; result: UserModelConfiguration | null };
   'settings:get': { args: []; result: AppSettings };
   'settings:update': { args: [patch: AppSettingsPatch]; result: AppSettings };
   'settings:getWishopProfile': { args: []; result: WishopListerProfile };

@@ -1,3 +1,5 @@
+import type { UserModelInput } from '../../shared/user-model';
+import { requestUserModel } from '../services/user-model-client';
 import { refreshAfterShopAccountChange } from '../services/shop-binding-service';
 /** 全局设置读取、更新与服务端凭据验证。 */
 import type { AppSettingsPatch, WishopServerConnectionTestInput } from '../../shared/settings';
@@ -8,6 +10,9 @@ import type { RuntimeHandlerMap } from '../router/runtime-router';
 
 export function createSettingsRuntimeHandlers(): RuntimeHandlerMap {
   return {
+    'settings:getUserModel': () => requestUserModel('GET'),
+    'settings:saveUserModel': ([input]) => requestUserModel('PUT', input as UserModelInput),
+    'settings:removeUserModel': () => requestUserModel('DELETE'),
     async 'settings:get'() {
       return getAppSettings();
     },

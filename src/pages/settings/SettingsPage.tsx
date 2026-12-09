@@ -1,3 +1,4 @@
+import UserModelSettingsCard from './UserModelSettingsCard';
 import PublishingTemplatesCard from './PublishingTemplatesCard';
 import WishopServerSettingsCard from './WishopServerSettingsCard';
 
@@ -7,6 +8,7 @@ export default function SettingsPage() {
     <div className="workspace-page">
       <PublishingTemplatesCard />
       <WishopServerSettingsCard />
+      <UserModelSettingsCard />
     </div>
   );
 }

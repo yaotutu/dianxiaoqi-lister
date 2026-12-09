@@ -135,6 +135,7 @@ export function createExternalApiError(
     method: normalizeMethod(context.method),
     kind: 'api',
     code,
+    requestId: /\b(?:urlrid|rid)\s*[:：]\s*([\w-]{6,100})/iu.exec(message)?.[1],
     message: `${context.service}接口返回错误 ${code}：${message || '未知错误'}`,
     transient: false,
   });

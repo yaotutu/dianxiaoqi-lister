@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type { ProductCopyBatchCommand, ProductCopyBatchItem, ProductCopyRecord } from '../../shared/types';
@@ -114,63 +114,68 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
 
   return (
     <div className="workspace-page">
-      <Card title="单链接即时采集">
-        <Space orientation="vertical" style={{ width: '100%' }}>
-          <Typography.Text type="secondary">
-            粘贴淘宝或天猫商品链接立即采入「本地商品」；也可以在浏览器打开淘宝商品页时点击页面浮窗一键采集当前页。
-          </Typography.Text>
-          <Form form={singleForm} layout="inline" onFinish={values => singleOpenMutation.mutate(values.url)} style={{ rowGap: 8 }}>
-            <Form.Item
-              name="url"
-              rules={[{ required: true, whitespace: true, message: '请输入淘宝或天猫商品详情链接' }]}
-              style={{ flex: 1, minWidth: 320 }}
-            >
-              <Input placeholder="https://item.taobao.com/item.htm?id=..." allowClear />
-            </Form.Item>
-            <Form.Item>
-              <Button type="primary" htmlType="submit" loading={singleOpenMutation.isPending || singleBusy}>
-                立即采集
-              </Button>
-            </Form.Item>
-          </Form>
-          {singleStatus && (
-            <Alert
-              showIcon
-              type={singleStatus.type}
-              title={singleStatus.message}
-              action={singleStatus.type === 'success' && onGoLibrary ? (
-                <Button size="small" type="primary" onClick={onGoLibrary}>
-                  去本地商品查看
-                </Button>
-              ) : undefined}
-            />
-          )}
-        </Space>
+      <Card title="链接采集">
+        <Tabs items={[
+          { key: 'single', label: '单条链接', children: (
+            <Space orientation="vertical" style={{ width: '100%' }}>
+              <Typography.Text type="secondary">
+                当前页采集请在淘宝或天猫商品页点击「采集商品」。
+              </Typography.Text>
+              <Form form={singleForm} layout="inline" onFinish={values => singleOpenMutation.mutate(values.url)} style={{ rowGap: 8 }}>
+                <Form.Item
+                  name="url"
+                  rules={[{ required: true, whitespace: true, message: '请输入淘宝或天猫商品详情链接' }]}
+                  style={{ flex: 1, minWidth: 'min(100%, 240px)' }}
+                >
+                  <Input placeholder="https://item.taobao.com/item.htm?id=..." allowClear />
+                </Form.Item>
+                <Form.Item>
+                  <Button type="primary" htmlType="submit" loading={singleOpenMutation.isPending || singleBusy}>
+                    立即采集
+                  </Button>
+                </Form.Item>
+              </Form>
+              {singleStatus && (
+                <Alert
+                  showIcon
+                  type={singleStatus.type}
+                  title={singleStatus.message}
+                  action={singleStatus.type === 'success' && onGoLibrary ? (
+                    <Button size="small" type="primary" onClick={onGoLibrary}>
+                      去本地商品查看
+                    </Button>
+                  ) : undefined}
+                />
+              )}
+            </Space>
+          ) },
+          { key: 'batch', label: '批量链接', forceRender: true, children: (
+            <Form form={batchForm} layout="vertical" initialValues={{ intervalMinutes: state?.intervalMinutes ?? 2 }}
+              onFinish={values => send({ action: 'add', ...values })}>
+              <Form.Item name="links" label="淘宝 / 天猫商品链接（每行一个）" rules={[{ required: true, whitespace: true }]}>
+                <Input.TextArea rows={4} placeholder="每行粘贴一个商品详情链接，相同商品只入队一次" />
+              </Form.Item>
+              <Form.Item name="intervalMinutes" label="采集间隔（分钟）" rules={[{ required: true }]}>
+                <InputNumber min={1} max={60} precision={0} />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" loading={command.isPending}>加入队列</Button>
+            </Form>
+          ) },
+        ]} />
       </Card>
-
-      <Card title="批量队列采集" extra={(
+      <Card title="采集队列" extra={(
         <Button loading={command.isPending} disabled={!state?.running && !state?.items.some(item => item.status === 'pending' || item.status === 'collecting')}
           onClick={() => send({ action: state?.running ? 'pause' : 'resume' })}>
           {state?.running ? '暂停队列' : '开始 / 继续采集'}
         </Button>
       )}>
-        <Form form={batchForm} layout="vertical" initialValues={{ intervalMinutes: state?.intervalMinutes ?? 2 }}
-          onFinish={values => send({ action: 'add', ...values })}>
-          <Form.Item name="links" label="淘宝 / 天猫商品链接（每行一个）" rules={[{ required: true, whitespace: true }]}>
-            <Input.TextArea rows={4} placeholder="每行粘贴一个商品详情链接，相同商品只入队一次" />
-          </Form.Item>
-          <Form.Item name="intervalMinutes" label="采集间隔（分钟）" rules={[{ required: true }]}>
-            <InputNumber min={1} max={60} precision={0} />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" loading={command.isPending}>加入队列</Button>
-        </Form>
         {state?.pauseReason && <Alert showIcon type="warning" title={state.pauseReason} />}
         {(command.error || batch.error) && <Alert showIcon type="error" title={(command.error || batch.error)?.message} />}
         <Table<ProductCopyBatchItem> rowKey="key" size="small" loading={batch.isPending} dataSource={state?.items ?? []}
-          scroll={{ x: 580 }} pagination={{ pageSize: 10 }} columns={[
+          tableLayout="fixed" scroll={{ x: 760 }} pagination={{ pageSize: 10 }} columns={[
             { title: '商品链接', dataIndex: 'url', ellipsis: true },
             { title: '状态', width: 100, render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
-            { title: '失败原因', dataIndex: 'error', width: 230 },
+            { title: '失败原因', dataIndex: 'error', width: 290, ellipsis: true },
             { title: '操作', width: 90, render: (_, item) => item.status === 'failed' && (
               <Button size="small" disabled={command.isPending} onClick={() => send({ action: 'retry', key: item.key })}>重试</Button>
             ) },

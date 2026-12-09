@@ -1,8 +1,8 @@
-/** 工作台主导航：按「采集 → 本地商品 → 上架记录 → 店铺管理 → 设置」单向链路组织页面。 */
+/** 工作台主导航：按「采集 → 商品库 → 上架记录 → 店铺管理 → 设置」单向链路组织页面。 */
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { extensionApi } from '../shared/extension-api';
 import { Flex, Layout as AntLayout, Menu, Space, Spin, Typography, theme } from 'antd';
-import { AuditOutlined, CloudOutlined, DatabaseOutlined, FileSearchOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
+import { AuditOutlined, DatabaseOutlined, FileSearchOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -17,16 +17,14 @@ const StoreManagementPage = lazy(() => import('../pages/store-management/StoreMa
 const DiagnosticsPage = lazy(() => import('../pages/diagnostics/DiagnosticsPage'));
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
-const ProductLibraryPage = lazy(() => import('../pages/product-library/ProductLibraryPage'));
-const CloudProductLibraryPage = lazy(() => import('../pages/product-library/CloudProductLibraryPage'));
+const ProductLibraryWorkspace = lazy(() => import('../pages/product-library/ProductLibraryWorkspace'));
 const DraftBoxPage = lazy(() => import('../pages/draft-box/DraftBoxPage'));
 const ProductAuditPage = lazy(() => import('../pages/product-audit/ProductAuditPage'));
 const ProductPublishingPage = lazy(() => import('../pages/product-publishing/ProductPublishingPage'));
 
 const MODULES: { key: DashboardModuleType; label: string }[] = [
   { key: 'productCollection', label: '商品采集' },
-  { key: 'productLibrary', label: '本地商品' },
-  { key: 'cloudProducts', label: '云端商品' },
+  { key: 'productLibrary', label: '商品库' },
   { key: 'productPublishing', label: '上架记录' },
   { key: 'draftBox', label: '草稿箱' },
   { key: 'productAudit', label: '商品提审' },
@@ -38,7 +36,6 @@ const MODULES: { key: DashboardModuleType; label: string }[] = [
 const moduleIcons: Record<DashboardModuleType, React.ReactNode> = {
   productCollection: <LinkOutlined />,
   productLibrary: <DatabaseOutlined />,
-  cloudProducts: <CloudOutlined />,
   productPublishing: <RocketOutlined />,
   draftBox: <InboxOutlined />,
   productAudit: <AuditOutlined />,
@@ -54,6 +51,7 @@ const PageFallback: React.FC = () => (
 );
 
 const Layout: React.FC = () => {
+  const [draftShopId, setDraftShopId] = useState<string>();
   const [version, setVersion] = useState('');
   const { token } = theme.useToken();
   const { accounts, fetchAccounts, addAccount, removeAccount } = useAccounts();
@@ -78,7 +76,7 @@ const Layout: React.FC = () => {
     <TaobaoLoginProvider>
       <CredentialErrorProvider onNavigateToSettings={goStoreManagement}>
         <AntLayout className="workspace" hasSider>
-          <AntLayout.Sider theme="light" width={168} breakpoint="md" collapsedWidth={64} className="workspace-sidebar"
+          <AntLayout.Sider theme="light" width={168} className="workspace-sidebar"
             style={{ borderInlineEnd: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}>
             <Typography.Text className="workspace-brand" strong title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined}>
               <img src="/icon/96.png" width={32} height={32} alt="" />
@@ -100,11 +98,11 @@ const Layout: React.FC = () => {
               background: token.colorBgContainer,
               borderBottom: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
             }}>
-              <Flex align="center" justify="space-between" gap="middle" wrap="wrap">
+              <Flex align="center" justify="space-between" gap="middle">
                 <Space wrap>
                   <Typography.Text strong>{MODULES.find(module => module.key === activeModule)?.label}</Typography.Text>
                 </Space>
-                <Flex align="center" gap="small" wrap="wrap" className="workspace-toolbar">
+                <Flex align="center" gap="small" className="workspace-toolbar">
                   <WishopServerIndicator onClick={goSettings} />
                   <TaobaoLoginIndicator />
                 </Flex>
@@ -116,20 +114,17 @@ const Layout: React.FC = () => {
                   <ProductCollectionPage onGoLibrary={goProductLibrary} />
                 )}
                 {activeModule === 'productLibrary' && (
-                  <ProductLibraryPage
+                  <ProductLibraryWorkspace
                     stores={accounts}
                     onGoStoreManagement={goStoreManagement}
                     onGoPublishing={goProductPublishing}
                   />
                 )}
-                {activeModule === 'cloudProducts' && (
-                  <CloudProductLibraryPage stores={accounts} onGoStoreManagement={goStoreManagement} onGoPublishing={goProductPublishing} />
-                )}
                 {activeModule === 'productPublishing' && (
                   <ProductPublishingPage accounts={accounts} />
                 )}
-                {activeModule === 'draftBox' && <DraftBoxPage accounts={accounts} />}
-                {activeModule === 'productAudit' && <ProductAuditPage accounts={accounts} />}
+                {activeModule === 'draftBox' && <DraftBoxPage accounts={accounts} selectedAccount={draftShopId} onShopChange={setDraftShopId} />}
+                {activeModule === 'productAudit' && <ProductAuditPage accounts={accounts} selectedAccount={draftShopId} onShopChange={setDraftShopId} />}
                 {activeModule === 'storeManagement' && (
                   <StoreManagementPage
                     accounts={accounts}

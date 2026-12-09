@@ -1,7 +1,7 @@
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Descriptions, Drawer, Image, Input, Popconfirm, Space, Spin, Table, Tag, message } from 'antd';
+import { Alert, Button, Card, Descriptions, Drawer, Dropdown, Image, Input, Modal, Space, Spin, Table, Tag, Typography, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
 import type { ProductLibraryRow } from '../../shared/product-catalog';
 import type { Account } from '../../shared/types';
@@ -115,7 +115,7 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
   const selectedProducts = records.filter(item => selectedRowKeys.includes(item.id));
 
   return (
-    <div className={cloud ? 'workspace-page cloud-product-library' : 'workspace-page'}>
+    <div className="workspace-page">
       <Card
         title={cloud ? title : `${title}（${records.length}）`}
         extra={(
@@ -147,8 +147,8 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
           size="small"
           loading={currentQuery.isPending || (cloud && keyword.trim() !== cloudSearch)}
           dataSource={visibleRecords}
-          tableLayout="fixed"
-          scroll={{ x: cloud ? 1080 : 920 }}
+          tableLayout="auto"
+          scroll={{ x: 1000 }}
           pagination={{ pageSize: 10 }}
           rowSelection={{
             columnWidth: cloud ? 44 : undefined,
@@ -156,58 +156,63 @@ export default function ProductLibraryPage({ source, stores, onGoStoreManagement
             onChange: keys => setSelectedRowKeys(keys.map(String)),
           }}
           columns={[
-            // 商品列保持弹性，右侧列使用稳定宽度，窄屏由表格内部滚动。
-            cloud ? {
-              title: '商品',
-              dataIndex: 'title',
-              render: (text: string) => <span className="cloud-product-title" title={text}>{text}</span>,
-            } : { title: '商品', dataIndex: 'title', ellipsis: true },
             {
-              title: '采集时间',
-              width: cloud ? 190 : 165,
-              render: (_, item) => new Date(item.collectedAt || item.updatedAt).toLocaleString(),
+              title: '商品',
+              ellipsis: { showTitle: false },
+              render: (_, item) => <Typography.Link className="workspace-table-title" title={item.title || item.id}
+                onClick={() => setPreviewId(item.id)}>{item.title || item.id}</Typography.Link>,
+            },
+            {
+              title: '来源商品 ID',
+              // 优先按完整 ID 与复制按钮的内容宽度分配这一列。
+              width: '1%',
+              render: (_, item) => <Typography.Text className="workspace-copy-id" copyable>{item.id}</Typography.Text>,
             },
             {
               title: '采集检查',
-              width: cloud ? 155 : 140,
-              render: (_, item) => (item.missingFields.length ? (
-                <Button type="link" size="small" onClick={() => setPreviewId(item.id)}>缺 {item.missingFields.length} 项 · 查看</Button>
-              ) : <Tag color="success">检查通过</Tag>),
+              width: 110,
+              render: (_, item) => item.missingFields.length
+                ? <Tag color="warning">缺 {item.missingFields.length} 项</Tag> : <Tag color="success">检查通过</Tag>,
             },
             {
               title: '上架状态',
-              width: cloud ? 150 : 170,
+              width: 125,
               render: (_, item) => {
-                const publishedStores = Array.from(createdStoresByCopyId.get(item.id) ?? []);
-                if (publishedStores.length === 0) return <Tag>未上架</Tag>;
-                return (
-                  <Tag color="success" title={publishedStores.join('、')}>
-                    已发 {publishedStores.length} 家店
-                  </Tag>
-                );
+                const stores = [...(createdStoresByCopyId.get(item.id) ?? [])];
+                return stores.length ? <Tag color="success" title={stores.join('、')}>已发 {stores.length} 家店</Tag> : <Tag>未上架</Tag>;
               },
             },
             {
+              title: '采集时间',
+              width: 165,
+              render: (_, item) => new Date(item.collectedAt || item.updatedAt).toLocaleString(),
+            },
+            {
               title: '操作',
-              width: cloud ? 270 : 220,
+              width: 156,
+              fixed: 'right',
               render: (_, item) => (
-                <Space size="small" wrap={cloud}>
-                  <Button size="small" onClick={() => setPreviewId(item.id)}>预览</Button>
+                <Space size={4} wrap>
                   <Button size="small" type="primary" onClick={() => setUploadProducts([item])}>上传草稿箱</Button>
-                  {cloud ? (
-                    <Button size="small" loading={importMutation.isPending && importMutation.variables === item.id}
-                      onClick={() => importMutation.mutate(item.id)}>加入本地</Button>
-                  ) : <Popconfirm
-                    title="确认删除该本地商品？"
-                    description="只删除本地采集快照，不影响已在微信小店创建的草稿。"
-                    okText="删除"
-                    cancelText="取消"
-                    onConfirm={() => void removeMutation.mutateAsync(item.id)}
-                  >
-                    <Button size="small" danger loading={removeMutation.isPending && removeMutation.variables === item.id}>
-                      删除
-                    </Button>
-                  </Popconfirm>}
+                  <Dropdown trigger={['click']} menu={{ items: [
+                    { key: 'preview', label: '预览', onClick: () => setPreviewId(item.id) },
+                    cloud ? {
+                      key: 'import', label: '加入本地',
+                      disabled: importMutation.isPending && importMutation.variables === item.id,
+                      onClick: () => importMutation.mutate(item.id),
+                    } : {
+                      key: 'delete', label: '删除', danger: true,
+                      disabled: removeMutation.isPending && removeMutation.variables === item.id,
+                      onClick: () => Modal.confirm({
+                        title: '确认删除该本地商品？',
+                        content: '只删除本地采集快照，不影响已在微信小店创建的草稿。',
+                        okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
+                        onOk: () => removeMutation.mutateAsync(item.id),
+                      }),
+                    },
+                  ] }}>
+                    <Button type="text" size="small">更多</Button>
+                  </Dropdown>
                 </Space>
               ),
             },

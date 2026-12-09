@@ -10,7 +10,12 @@ import './index.css';
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider locale={zhCN}>
+      <ConfigProvider locale={zhCN} theme={{
+        components: {
+          Table: { cellPaddingBlockSM: 6, cellPaddingInlineSM: 10, headerBg: '#f4f6f9' },
+          Card: { bodyPadding: 16, headerHeight: 48 },
+        },
+      }}>
         <App />
       </ConfigProvider>
     </QueryClientProvider>

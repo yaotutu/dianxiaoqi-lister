@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Checkbox, Modal, Radio, Select, Space, Table, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Checkbox, Modal, Radio, Select, Space, Table, Tag, Typography, theme } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type { Account, ProductCopyRecord, ProductCopyStoreUploadResult } from '../../shared/types';
+
+import StoreFreightTemplateDialog from '../store-management/StoreFreightTemplateDialog';
 
 type Store = Pick<Account, 'id' | 'name'>;
 
@@ -56,6 +58,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>();
   const [forceRecreate, setForceRecreate] = useState(false);
   const [forceRefreshCache, setForceRefreshCache] = useState(false);
+  const [freightStore, setFreightStore] = useState<Store>();
   const [running, setRunning] = useState(false);
   const [logs, setLogs] = useState<UploadLogLine[]>([]);
   const [now, setNow] = useState(Date.now);
@@ -137,7 +140,7 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
           storeName: store.name,
           status: 'pending',
         }))
-      : rows.map(row => (taskKeys.has(row.rowKey) ? { ...row, status: 'pending', error: undefined } : row))));
+      : rows.map(row => (taskKeys.has(row.rowKey) ? { ...row, status: 'pending', error: undefined, wxProductId: undefined } : row))));
 
     try {
       const touchedStoreIds = new Set<string>();
@@ -208,141 +211,145 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
   const totalTasks = products.length * targets.length;
 
   return (
-    <Modal
-      open
-      title={isMultiProduct ? `批量上传草稿箱（${products.length} 个商品）` : '上传到微信小店草稿箱'}
-      width={680}
-      onCancel={onClose}
-      closable={!running}
-      keyboard={!running}
-      mask={{ closable: !running }}
-      cancelText="关闭"
-      cancelButtonProps={{ disabled: running }}
-      okText={hasResults
-        ? (failedRows.length > 0
-          ? `重试失败项（${failedRows.length}）`
-          : existingRows.length > 0
-            ? `强制重新创建草稿（${existingRows.length}）`
-            : '上传完成')
-        : `上传到草稿箱${totalTasks ? `（${totalTasks} 条任务）` : ''}`}
-      okButtonProps={{ disabled: !canUpload }}
-      confirmLoading={running}
-      onOk={() => {
-        if (hasResults) {
-          if (failedRows.length > 0) retryRows(failedRows, forceRecreate);
-          else if (existingRows.length > 0) retryRows(existingRows, true);
-          return;
-        }
-        startInitialUpload();
-      }}
-    >
-      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-        {isMultiProduct ? (
-          <Typography.Text type="secondary">
-            已选择 {products.length} 个商品：{products.slice(0, 3).map(item => item.title || item.id).join('、')}
-            {products.length > 3 ? ` 等 ${products.length} 项` : ''}
-          </Typography.Text>
-        ) : (
-          <span>{products[0]?.title || products[0]?.id}</span>
-        )}
+    <>
+      <Modal
+        open
+        title={isMultiProduct ? `批量上传草稿箱（${products.length} 个商品）` : '上传到微信小店草稿箱'}
+        width={760}
+        style={{ top: 16, paddingBottom: 16 }}
+        styles={{
+          container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
+          header: { flexShrink: 0 },
+          body: { minHeight: 0, overflowY: 'auto' },
+          footer: { flexShrink: 0 },
+        }}
+        onCancel={onClose}
+        closable={!running}
+        keyboard={!running}
+        mask={{ closable: !running }}
+        cancelText="关闭"
+        cancelButtonProps={{ disabled: running }}
+        okText={hasResults
+          ? (failedRows.length > 0
+            ? `重试失败项（${failedRows.length}）`
+            : existingRows.length > 0
+              ? `强制重新创建草稿（${existingRows.length}）`
+              : '上传完成')
+          : `上传到草稿箱${totalTasks ? `（${totalTasks} 条任务）` : ''}`}
+        okButtonProps={{ disabled: !canUpload }}
+        confirmLoading={running}
+        onOk={() => {
+          if (hasResults) {
+            if (failedRows.length > 0) retryRows(failedRows, forceRecreate);
+            else if (existingRows.length > 0) retryRows(existingRows, true);
+            return;
+          }
+          startInitialUpload();
+        }}
+      >
+        <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+          {isMultiProduct ? (
+            <Typography.Text type="secondary">
+              已选择 {products.length} 个商品：{products.slice(0, 3).map(item => item.title || item.id).join('、')}
+              {products.length > 3 ? ` 等 ${products.length} 项` : ''}
+            </Typography.Text>
+          ) : (
+            <span>{products[0]?.title || products[0]?.id}</span>
+          )}
 
-        {hasResults ? (
-          <Space orientation="vertical" size="small" style={{ width: '100%' }}>
-            <Table<UploadTaskRow>
-              rowKey="rowKey"
-              size="small"
-              pagination={{ pageSize: 8, hideOnSinglePage: true }}
-              dataSource={results}
-              columns={[
-                ...(isMultiProduct ? [{ title: '商品', dataIndex: 'productTitle', ellipsis: true }] : []),
-                { title: '微信小店', dataIndex: 'storeName', width: 130 },
-                {
-                  title: '结果',
-                  width: 120,
-                  render: (_, row) => (
-                    <Tag color={row.status === 'failed' ? 'error' : row.status === 'created' ? 'success' : undefined}>
-                      {statusLabels[row.status]}
-                    </Tag>
-                  ),
-                },
-                {
-                  title: '微信商品 ID / 失败原因',
-                  render: (_, row) => row.wxProductId || row.error || '—',
-                },
-              ]}
-            />
-            {!running && onGoPublishing && (
-              <Typography.Link onClick={() => { onClose(); onGoPublishing(); }}>
-                前往「上架记录」查看完整流水或提交审核 →
-              </Typography.Link>
-            )}
-          </Space>
-        ) : (
-          <>
-            <Radio.Group value={mode} onChange={event => setMode(event.target.value)}
-              options={[{ label: '选择一家店', value: 'single' }, { label: '全部已绑定店铺', value: 'all' }]} />
-            {stores.length === 0 ? (
-              <Alert
-                type="info"
-                showIcon
-                title="请先在「店铺管理」绑定微信小店"
-                action={onGoStoreManagement ? (
-                  <Typography.Link onClick={() => { onClose(); onGoStoreManagement(); }}>去绑定</Typography.Link>
-                ) : undefined}
+          {hasResults ? (
+            <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+              <Space wrap size={4}>
+                <Tag color="success">已创建 {results.filter(row => row.status === 'created').length}</Tag>
+                <Tag>已有草稿 {existingRows.length}</Tag>
+                <Tag color={failedRows.length ? 'error' : undefined}>失败 {failedRows.length}</Tag>
+              </Space>
+              <Table<UploadTaskRow>
+                rowKey="rowKey"
+                size="small"
+                scroll={{ x: 460 }}
+                pagination={{ pageSize: 8, hideOnSinglePage: true }}
+                dataSource={results}
+                columns={[
+                  ...(isMultiProduct ? [{ title: '商品', dataIndex: 'productTitle', ellipsis: true }] : []),
+                  { title: '微信小店', dataIndex: 'storeName', width: 130 },
+                  {
+                    title: '结果',
+                    width: 120,
+                    render: (_, row) => (
+                      <Tag color={row.status === 'failed' ? 'error' : row.status === 'created' ? 'success' : undefined}>
+                        {statusLabels[row.status]}
+                      </Tag>
+                    ),
+                  },
+                  {
+                    title: '微信商品 ID / 失败原因',
+                    render: (_, row) => row.error || row.wxProductId || '—',
+                  },
+                ]}
               />
-            ) : mode === 'single' ? (
-              <Select aria-label="选择微信小店" placeholder="请选择目标店铺" value={selectedId}
-                options={options} onChange={setSelectedId} style={{ width: '100%' }} />
-            ) : (
-              <Space wrap>{stores.map(store => <Tag key={store.id}>{store.name}</Tag>)}</Space>
-            )}
-            <Space orientation="vertical" size={4}>
-              <Checkbox checked={forceRecreate} onChange={event => setForceRecreate(event.target.checked)}>
-                已有创建记录时强制重新创建草稿
-              </Checkbox>
-              <Checkbox checked={forceRefreshCache} onChange={event => setForceRefreshCache(event.target.checked)}>
-                强制重新匹配类目和属性（不走服务端缓存）
-              </Checkbox>
+              {!running && onGoPublishing && (
+                <Typography.Link onClick={() => { onClose(); onGoPublishing(); }}>
+                  前往「上架记录」查看完整流水或提交审核 →
+                </Typography.Link>
+              )}
             </Space>
-          </>
-        )}
+          ) : null}
 
-        {!running && nextTaskStores.length > 0 && (
-          <Space orientation="vertical" style={{ width: '100%' }}>
-            {waitingForTemplates ? <Typography.Text>正在读取店铺绑定</Typography.Text> : incomplete.length > 0 ? (
-              <Alert
-                type="warning"
-                showIcon
-                title="请先在「店铺管理」绑定微信运费模板"
-                description={incomplete.map(store => store.name).join('、')}
-                action={onGoStoreManagement ? (
-                  <Typography.Link onClick={() => { onClose(); onGoStoreManagement(); }}>去绑定</Typography.Link>
-                ) : undefined}
-              />
-            ) : (
-              <>
-                <Typography.Text strong>选择上架模板</Typography.Text>
-                <Select aria-label="选择上架模板" placeholder="请选择上架模板"
-                  value={effectiveTemplate?.id}
-                  options={globalTemplates.map(item => ({
-                    value: item.id,
-                    label: `${item.name}${item.isDefault ? '（默认）' : ''} · 价格系数 ${item.priceMultiplier}`,
-                  }))}
-                  onChange={setSelectedTemplateId} style={{ width: '100%' }} />
-                {nextTaskStores.map(store => {
-                  const data = settingsByStore.get(store.id)?.data;
-                  return <Typography.Text key={store.id} type="secondary">
-                    {store.name} · 模板 {effectiveTemplate?.name}（× {effectiveTemplate?.priceMultiplier}）· 运费模板 ID {data?.expressTemplateId}
-                  </Typography.Text>;
-                })}
-              </>
-            )}
-          </Space>
+          {!running && (!hasResults || nextTaskStores.length > 0) && (
+            <>
+              {!hasResults && <Radio.Group aria-label="上传范围" value={mode} onChange={event => setMode(event.target.value)}
+                options={[{ label: '单店', value: 'single' }, { label: '全部店铺', value: 'all' }]} />}
+              {stores.length ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 230px), 1fr))', gap: 12 }}>
+                  {!hasResults && <Space orientation="vertical" size={4} style={{ width: '100%' }}>
+                    <Typography.Text strong>目标店铺</Typography.Text>
+                    {mode === 'single' ? (
+                      <Select aria-label="选择微信小店" placeholder="请选择目标店铺" value={selectedId}
+                        options={options} onChange={setSelectedId} style={{ width: '100%' }} />
+                    ) : <Space wrap>{targets.map(store => <Tag key={store.id}>{store.name}</Tag>)}</Space>}
+                  </Space>}
+                  <Space orientation="vertical" size={4} style={{ width: '100%' }}>
+                    <Typography.Text strong>上架模板</Typography.Text>
+                    <Select aria-label="选择上架模板" placeholder="请选择上架模板"
+                      loading={appSettingsQuery.isPending} value={effectiveTemplate?.id}
+                      options={globalTemplates.map(item => ({
+                        value: item.id, label: `${item.name}${item.isDefault ? '（默认）' : ''} · × ${item.priceMultiplier}`,
+                      }))}
+                      onChange={setSelectedTemplateId} style={{ width: '100%' }} />
+                  </Space>
+                </div>
+              ) : (
+                <Alert type="info" showIcon title="请先绑定微信小店" action={onGoStoreManagement && (
+                  <Button size="small" onClick={() => { onClose(); onGoStoreManagement(); }}>去绑定</Button>
+                )} />
+              )}
+              {waitingForTemplates && nextTaskStores.length > 0 && <Typography.Text type="secondary">正在读取店铺绑定</Typography.Text>}
+              {!waitingForTemplates && incomplete.length > 0 && (
+                <Alert type="warning" showIcon title="以下店铺需要绑定运费模板" description={
+                  <Space wrap>{incomplete.map(store => (
+                    <Button size="small" key={store.id} onClick={() => setFreightStore(store)}>{store.name} · 去绑定</Button>
+                  ))}</Space>
+                } />
+              )}
+              <details>
+                <summary>高级选项{forceRecreate || forceRefreshCache ? '（已启用）' : ''}</summary>
+                <Space orientation="vertical" size={4} style={{ marginTop: 8 }}>
+                  {!hasResults && <Checkbox checked={forceRecreate} onChange={event => setForceRecreate(event.target.checked)}>
+                    已有创建记录时强制重新创建草稿
+                  </Checkbox>}
+                  <Checkbox checked={forceRefreshCache} onChange={event => setForceRefreshCache(event.target.checked)}>
+                    强制重新匹配类目和属性（不走服务端缓存）
+                  </Checkbox>
+                </Space>
+              </details>
+
+    </>
         )}
 
         {currentLog && (
           <section aria-label="上传进度">
-            <Typography.Text strong>上传日志</Typography.Text>
+
             {running && (
               <div style={{ marginBlock: 6 }}>
                 <Typography.Text type="secondary">
@@ -350,26 +357,34 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
                 </Typography.Text>
               </div>
             )}
-            <div ref={logPane} role="log" aria-label="实时上传日志" tabIndex={0}
-              onScroll={event => {
-                const pane = event.currentTarget;
-                followLog.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
-              }}
-              style={{
-                maxHeight: 'min(260px, 33vh)', minHeight: 100, overflowY: 'auto', overflowWrap: 'anywhere',
-                padding: '10px 12px', background: token.colorFillQuaternary,
-                border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadius,
-                fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM, lineHeight: 1.7,
-              }}>
-              {logs.map((line, index) => (
-                <div key={index}>
-                  {new Date(line.timestamp).toLocaleTimeString('zh-CN', { hour12: false })} [{line.store}] {line.message}
-                </div>
-              ))}
-            </div>
+            <details onToggle={event => {
+              const pane = logPane.current;
+              if (event.currentTarget.open && pane && followLog.current) pane.scrollTop = pane.scrollHeight;
+            }}>
+              <summary>详细上传日志（{logs.length} 条）</summary>
+              <div ref={logPane} role="log" aria-label="实时上传日志" tabIndex={0}
+                onScroll={event => {
+                  const pane = event.currentTarget;
+                  followLog.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
+                }}
+                style={{
+                  maxHeight: 'min(260px, 33vh)', minHeight: 100, overflowY: 'auto', overflowWrap: 'anywhere',
+                  padding: '10px 12px', background: token.colorFillQuaternary,
+                  border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadius,
+                  fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM, lineHeight: 1.7,
+                }}>
+                {logs.map((line, index) => (
+                  <div key={index}>
+                    {new Date(line.timestamp).toLocaleTimeString('zh-CN', { hour12: false })} [{line.store}] {line.message}
+                  </div>
+                ))}
+              </div>
+            </details>
           </section>
         )}
       </Space>
     </Modal>
+    {freightStore && <StoreFreightTemplateDialog store={freightStore} onClose={() => setFreightStore(undefined)} />}
+    </>
   );
 }

@@ -12,13 +12,16 @@ const filterOptions = [
   ...Object.entries(draftBoxStatusLabels).map(([value, label]) => ({ value, label })),
 ];
 
-export default function DraftBoxPage({ accounts }: { accounts: Account[] }) {
-  const [selectedAccount, setSelectedAccount] = useState<string>();
+export default function DraftBoxPage({ accounts, selectedAccount, onShopChange }: {
+  accounts: Account[];
+  selectedAccount?: string;
+  onShopChange: (id: string) => void;
+}) {
   const account = accounts.find(item => item.id === selectedAccount) ?? accounts[0];
   return (
     <div className="workspace-page">
       {account
-        ? <ShopDraftBox key={account.id} account={account} accounts={accounts} onShopChange={setSelectedAccount} />
+        ? <ShopDraftBox key={account.id} account={account} accounts={accounts} onShopChange={onShopChange} />
         : <Alert title="请先在店铺管理中绑定微信小店" type="info" />}
     </div>
   );
@@ -90,14 +93,14 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
           </Popconfirm>
           <Typography.Text type="secondary">仅状态 8 的失效草稿可删除</Typography.Text>
         </Space>
-        <Table<DraftBoxRow> size="small" rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={{ pageSize: 15 }}
+        <Table<DraftBoxRow> size="small" tableLayout="fixed" scroll={{ x: 680 }} rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={{ pageSize: 15 }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: keys => setSelection(keys.map(String)),
             getCheckboxProps: row => ({ disabled: busy || !row.deletable }),
           }}
           columns={[
-            { title: '商品', dataIndex: 'title' },
+            { title: '商品', dataIndex: 'title', ellipsis: true },
             { title: '微信商品 ID', width: 165, dataIndex: 'productId' },
             {
               title: '草稿状态', width: 170, render: (_, row) => (

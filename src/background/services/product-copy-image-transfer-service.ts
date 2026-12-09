@@ -181,7 +181,7 @@ async function resolveUploadCandidateUrls(
       role: source.role,
       sourceUrl: source.sourceUrl,
       candidateCount: source.candidates.length,
-      error: localDownloadFailure,
+      reason: localDownloadFailure,
     });
 
     // 淘宝 CDN 有时会拒绝扩展后台 fetch，但微信小店服务端仍可能可以按 URL 拉取。
@@ -198,6 +198,7 @@ async function uploadImageByCandidateUrls(
   source: WxDraftImageUploadSource,
   urls: string[],
   localDownloadFailure?: string,
+  onFailure?: (error: unknown, url: string) => void,
 ): Promise<{ uploaded: Awaited<ReturnType<WxShopListingClient['uploadImageByUrl']>>; uploadUrl: string }> {
   const failures: string[] = [];
   const failureMessages: string[] = [];
@@ -209,6 +210,7 @@ async function uploadImageByCandidateUrls(
         uploadUrl: url,
       };
     } catch (error) {
+      onFailure?.(error, url);
       const message = errorMessage(error, '微信小店图片上传失败');
       failureMessages.push(message);
       failures.push(`${url} ${message}`);
@@ -251,6 +253,7 @@ export async function uploadWxDraftSourceImages(
   });
 
   for (const [index, source] of sources.entries()) {
+    const trace = { copyId: listing.id, imageIndex: index + 1, imageCount: sources.length, role: source.role };
     options.onProgress?.(`正在检查并上传第 ${index + 1}/${sources.length} 张图片`);
     try {
       if (client.uploadImageFile) {
@@ -267,34 +270,36 @@ export async function uploadWxDraftSourceImages(
             uploadedImages.set(source.sourceUrl, uploaded.imgUrl);
             options.onProgress?.(`第 ${index + 1}/${sources.length} 张图片上传完成`);
             options.logger?.info(`商品图片使用${archive.name}归档上传完成`, {
-              copyId: listing.id, imageIndex: index + 1, sourceUrl: source.sourceUrl,
+              ...trace, imageSource: archive.name === '本机' ? 'opfs' : 's3', sizeBytes: image.size,
             });
             break;
           } catch (error) {
             options.logger?.warn(`${archive.name}归档图片上传失败，尝试其他来源`, {
-              copyId: listing.id, imageIndex: index + 1, sourceUrl: source.sourceUrl,
-              error: errorMessage(error, '归档图片上传失败'),
-            });
+              ...trace, imageSource: archive.name === '本机' ? 'opfs' : 's3',
+              reason: errorMessage(error, '归档图片上传失败'),
+            }, error);
           }
         }
         if (uploadedImages.has(source.sourceUrl)) continue;
       }
       const candidateResult = await resolveUploadCandidateUrls(source, downloadImage, options.logger);
-      const { uploaded, uploadUrl } = await uploadImageByCandidateUrls(
+      const { uploaded } = await uploadImageByCandidateUrls(
         client,
         source,
         candidateResult.urls,
         candidateResult.localDownloadFailure,
+        (error, url) => {
+          let imageHost: string | undefined;
+          try { imageHost = new URL(url).hostname; } catch { /* 无效链接不写入日志。 */ }
+          void options.logger?.warn('微信按链接传图失败', {
+            ...trace, imageSource: 'url', imageHost, reason: errorMessage(error, '微信小店图片上传失败'),
+          }, error);
+        },
       );
       uploadedImages.set(source.sourceUrl, uploaded.imgUrl);
       options.onProgress?.(`第 ${index + 1}/${sources.length} 张图片上传完成`);
       options.logger?.info('商品图片本地校验后上传完成', {
-        copyId: listing.id,
-        imageIndex: index + 1,
-        imageCount: sources.length,
-        role: source.role,
-        sourceUrl: source.sourceUrl,
-        fetchedUrl: uploadUrl,
+        ...trace, imageSource: 'url',
       });
     } catch (error) {
       const message = errorMessage(error, '微信小店图片上传失败');
@@ -304,8 +309,8 @@ export async function uploadWxDraftSourceImages(
         imageCount: sources.length,
         role: source.role,
         sourceUrl: source.sourceUrl,
-        error: message,
-      });
+        reason: message,
+      }, error);
       throw new Error(`第 ${index + 1}/${sources.length} 张商品图片上传失败：${message}`);
     }
   }

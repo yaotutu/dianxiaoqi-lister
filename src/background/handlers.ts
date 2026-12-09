@@ -30,6 +30,20 @@ async function getCurrentTabProductCopySession(
   return getProductCopySessionByTab(tabId);
 }
 
+/** 仅从已知业务入口提取关联 ID，避免把 IPC 参数和商品快照写进日志。 */
+function operationContext(channel: string, args: unknown[]) {
+  if (channel === 'productCopy:uploadToStore') {
+    const [copyId, accountId, requestId] = args;
+    return { copyId, accountId, requestId };
+  }
+  if (['productCopy:createWxDraftBoxProduct', 'productCopy:prepareWxDraftBoxProduct',
+    'productCopy:createPreparedWxDraftBoxProduct'].includes(channel)) {
+    const input = args[0] as { copyId?: unknown; accountId?: unknown } | undefined;
+    return { copyId: input?.copyId, accountId: input?.accountId };
+  }
+  return {};
+}
+
 async function handleMessage(
   channel: string,
   args: unknown[],
@@ -46,15 +60,21 @@ async function handleMessage(
   const logger = createDiagnosticLogger({ domain, component: 'runtime' });
   const runId = crypto.randomUUID();
   const started = Date.now();
+  const trace = { channel, runId, ...operationContext(channel, args) };
   // 读取失败也记录。高频轮询成功时无需逐次落库。
   const tracked = !/:(?:get|list|checkAccess|read|quota|version|syncStatus|access|runs)/u.test(channel);
-  if (tracked) await logger.info('操作开始', { channel, runId });
+  if (tracked) await logger.info('操作开始', trace);
   try {
     const result = await routedHandler(args, sender);
-    if (tracked) await logger.info('操作完成', { channel, runId, durationMs: Date.now() - started });
+    if (tracked) await logger.info('操作完成', { ...trace, durationMs: Date.now() - started });
     return result;
   } catch (error) {
-    await logger.error('操作失败', { channel, runId, durationMs: Date.now() - started });
+    await logger.error('操作失败', {
+      ...trace, durationMs: Date.now() - started,
+      errorName: error instanceof Error ? error.name : undefined,
+      // 有外部错误时日志器会补充接口、错误码和请求 ID。
+      reason: error instanceof Error && !('isAxiosError' in error) ? error.message : undefined,
+    }, error);
     throw error;
   }
 }

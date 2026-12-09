@@ -1,3 +1,4 @@
+import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
 /** 上货工作台的类型化 IPC 调用和事件订阅。 */
 import type { DraftBoxFilter } from './draft-box';
@@ -203,6 +204,9 @@ export const extensionApi = {
       onRuntimeEvent('taobaoLogin:changed', callback),
   },
   settings: {
+    getUserModel: () => invoke('settings:getUserModel'),
+    saveUserModel: (input: UserModelInput) => invoke('settings:saveUserModel', input),
+    removeUserModel: () => invoke('settings:removeUserModel'),
     get: (): Promise<AppSettings> => invoke('settings:get'),
     update: (patch: AppSettingsPatch): Promise<AppSettings> => invoke('settings:update', patch),
     getWishopProfile: () => invoke('settings:getWishopProfile'),

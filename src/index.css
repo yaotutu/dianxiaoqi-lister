@@ -10,7 +10,7 @@ body {
   height: 100vh;
 }
 
-/* 仅约束工作台各区域的宽度、间距和窄屏换行。 */
+/* 桌面工作台保留稳定导航，数据表通过组件自身横向滚动。 */
 .workspace { min-height: 100vh; }
 .workspace .workspace-header {
   height: auto;
@@ -26,36 +26,26 @@ body {
   padding: 10px 0;
   white-space: nowrap;
 }
-/* 侧栏收起时保留图标，并让应用名称继续可被辅助技术读取。 */
-.workspace-sidebar.ant-layout-sider-collapsed .workspace-brand-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .workspace-toolbar { justify-content: flex-end; }
 .workspace-shop-select { width: 168px; }
-.workspace-content { padding: 16px clamp(12px, 2vw, 24px) 24px; }
-.workspace-page { display: grid; gap: 16px; min-width: 0; }
+.workspace-content { padding: 16px 20px 24px; min-width: 0; }
+.workspace-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .workspace-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .workspace-page-heading h2 { margin-block: 0 4px; }
 .workspace-page .ant-card-head h2 { margin: 0; font-size: inherit; }
-/* 云端商品表格内部滚动，标题用弹性列的整段宽度。 */
-.cloud-product-library { grid-template-columns: minmax(0, 1fr); }
-.cloud-product-library .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px 16px; }
-.cloud-product-library .cloud-product-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  overflow: hidden;
-}
 .copy-stage { width: 100%; }
 .copy-link-form { max-width: 740px; }
 .workspace-empty { padding-block: 24px; }
 
-@media (max-width: 760px) {
-  .workspace-toolbar { justify-content: flex-start; }
+/* 商品 ID 和复制按钮作为一个整体显示，数字等宽便于逐行比对。 */
+.workspace-copy-id { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* 标题使用表格剩余空间，填满后才省略。 */
+.workspace-table-title {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

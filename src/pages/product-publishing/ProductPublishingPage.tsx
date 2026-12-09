@@ -60,90 +60,91 @@ export default function ProductPublishingPage({ accounts }: Props) {
       {error && <Alert type="error" title={error.message} />}
       <Card
         title="上架记录"
-        extra={(
-          <Space wrap>
-            <Select
-              aria-label="按状态筛选"
-              placeholder="全部状态"
-              allowClear
-              value={statusFilter}
-              style={{ width: 140 }}
-              options={(Object.keys(attemptLabels) as ProductPublishingStatus[]).map(key => ({
-                value: key,
-                label: attemptLabels[key],
-              }))}
-              onChange={setStatusFilter}
-            />
-            <Select
-              aria-label="按店铺筛选"
-              placeholder="全部店铺"
-              allowClear
-              value={storeFilter}
-              style={{ width: 160 }}
-              options={accounts.map(store => ({ value: store.id, label: store.name }))}
-              onChange={setStoreFilter}
-            />
-            <Select
-              aria-label="按本地商品筛选上架记录"
-              placeholder="全部商品"
-              allowClear
-              value={filter}
-              style={{ width: 220 }}
-              options={recordOptions}
-              showSearch={{ optionFilterProp: 'label' }}
-              onChange={setFilter}
-            />
-          </Space>
-        )}
       >
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Select
+            aria-label="按状态筛选"
+            placeholder="全部状态"
+            allowClear
+            value={statusFilter}
+            style={{ width: 140 }}
+            options={(Object.keys(attemptLabels) as ProductPublishingStatus[]).map(key => ({
+              value: key,
+              label: attemptLabels[key],
+            }))}
+            onChange={setStatusFilter}
+          />
+          <Select
+            aria-label="按店铺筛选"
+            placeholder="全部店铺"
+            allowClear
+            value={storeFilter}
+            style={{ width: 160 }}
+            options={accounts.map(store => ({ value: store.id, label: store.name }))}
+            onChange={setStoreFilter}
+          />
+          <Select
+            aria-label="按本地商品筛选上架记录"
+            placeholder="全部商品"
+            allowClear
+            value={filter}
+            style={{ width: 220 }}
+            options={recordOptions}
+            showSearch={{ optionFilterProp: 'label' }}
+            onChange={setFilter}
+          />
+        </Space>
         <Table<ProductPublishingRecord>
           rowKey="id"
           size="small"
-          scroll={{ x: 1120 }}
+          tableLayout="auto"
+          scroll={{ x: 1330 }}
           loading={records.isPending}
           dataSource={visibleRecords}
           pagination={{ pageSize: 12 }}
           columns={[
-            { title: '商品', dataIndex: 'title', ellipsis: true },
-            // 草稿创建前的失败也有来源 ID，排查时可以直接从列表复制。
+            {
+              title: '商品',
+              ellipsis: { showTitle: false },
+              render: (_, item) => <Typography.Link className="workspace-table-title" title={item.title} onClick={() => setSelected(item.id)}>{item.title || item.copyId}</Typography.Link>,
+            },
             {
               title: '来源商品 ID',
-              width: 185,
-              render: (_, item) => <Typography.Text copyable>{item.copyId}</Typography.Text>,
+              // 优先按完整 ID 与复制按钮的内容宽度分配这一列。
+              width: '1%',
+              render: (_, item) => <Typography.Text className="workspace-copy-id" copyable>{item.copyId}</Typography.Text>,
             },
-            { title: '店铺', width: 130, render: (_, item) => shopNames.get(item.accountId) ?? item.accountId },
-            { title: '微信商品 ID', dataIndex: 'productId', width: 145, render: value => value || '—' },
+            { title: '店铺', width: 125, ellipsis: true, render: (_, item) => shopNames.get(item.accountId) ?? item.accountId },
+            { title: '微信商品 ID', width: 145, render: (_, item) => item.productId ? <Typography.Text copyable>{item.productId}</Typography.Text> : '—' },
             {
               title: '状态',
-              width: 180,
+              width: 118,
               render: (_, item) => {
-                const publication = currentPublication(item);
-                const state = item.status === 'created' ? publication?.state : undefined;
-                return (
-                  <Tag color={item.status === 'failed' || state === 'rejected' ? 'error'
-                    : item.status === 'running' ? 'processing' : state === 'online' ? 'success' : undefined}>
-                    {state ? publicationLabels[state] : attemptLabels[item.status]}
-                  </Tag>
-                );
+                const state = item.status === 'created' ? currentPublication(item)?.state : undefined;
+                return <Tag color={item.status === 'failed' || state === 'rejected' ? 'error'
+                  : item.status === 'running' ? 'processing' : state === 'online' ? 'success' : undefined}>
+                  {state ? publicationLabels[state] : attemptLabels[item.status]}
+                </Tag>;
               },
             },
             {
               title: '当前步骤 / 结果',
-              width: 220,
+              width: 270,
               ellipsis: true,
               render: (_, item) => item.error || item.events.at(-1)?.message || '—',
             },
-            { title: '操作时间', width: 160, render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
+            { title: '操作时间', width: 165, ellipsis: true, render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
             {
               title: '操作',
               width: 85,
+              fixed: 'right',
               render: (_, item) => <Button size="small" onClick={() => setSelected(item.id)}>查看详情</Button>,
             },
           ]}
         />
       </Card>
 
-      <Drawer title="上架记录详情" width={540} open={Boolean(record)} onClose={() => setSelected(undefined)}>
+      <Drawer title="上架记录详情" width="min(540px, 100vw)" open={Boolean(record)} onClose={() => setSelected(undefined)}>
         {record && <Space vertical style={{ width: '100%' }}>
           <span>{shopNames.get(record.accountId) ?? record.accountId} · {record.title}</span>
           <Typography.Text type="secondary" copyable={{ text: record.copyId }}>来源商品 ID {record.copyId}</Typography.Text>
@@ -157,7 +158,8 @@ export default function ProductPublishingPage({ accounts }: Props) {
           {record.error && <Alert type="error" title={record.error} />}
           {record.template && <Typography.Text>上架模板{record.template.name ? `（${record.template.name}）` : ''} · 价格系数 {record.template.priceMultiplier}
             {record.template.expressTemplateId ? ` · 运费模板 ID ${record.template.expressTemplateId}` : ''}</Typography.Text>}
-          {record.categoryConversion && (
+          {record.categoryConversion && <details>
+            <summary>类目转换</summary>
             <Card
               size="small"
               title="类目转换记录"
@@ -217,7 +219,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
                 )}
               </Space>
             </Card>
-          )}
+          </details>}
           <Timeline items={record.events.map(event => ({
             title: new Date(event.timestamp).toLocaleTimeString('zh-CN', { hour12: false }),
             content: event.publication

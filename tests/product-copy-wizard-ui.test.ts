@@ -17,7 +17,7 @@ test('dashboard exposes collection, publishing, and manual audit workflow withou
   assert.ok(moduleListMatch, 'Layout should declare a MODULES list');
   const moduleList = moduleListMatch![1];
   assert.match(moduleList, /key: 'productCollection', label: '商品采集'/);
-  assert.match(moduleList, /key: 'productLibrary', label: '本地商品'/);
+  assert.match(moduleList, /key: 'productLibrary', label: '商品库'/);
   assert.match(moduleList, /key: 'productPublishing', label: '上架记录'/);
   assert.match(moduleList, /key: 'productAudit', label: '商品提审'/);
   assert.match(moduleList, /key: 'storeManagement', label: '店铺管理'/);
@@ -72,10 +72,11 @@ test('商品提审保留手动启动，执行记录按日期分组并逐条显�
   assert.doesNotMatch(auditSource, /rowSelection|查询审核状态|提审前类目诊断|微信草稿箱/);
 });
 
-test('cloud products have independent navigation and check access before mounting the shared library', () => {
-  const cloudPage = readFileSync(new URL('../src/pages/product-library/CloudProductLibraryPage.tsx', import.meta.url), 'utf8');
-  assert.match(layoutSource, /key: 'cloudProducts', label: '云端商品'/);
+test('the shared product library only exposes the cloud tab after checking access', () => {
+  const cloudPage = readFileSync(new URL('../src/pages/product-library/ProductLibraryWorkspace.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(layoutSource, /key: 'cloudProducts'/);
+  assert.match(cloudPage, /key: 'local', label: '本地商品'/);
   assert.match(cloudPage, /extensionApi\.productCatalog\.access/);
-  assert.match(cloudPage, /access\.data !== true[\s\S]*<ProductLibraryPage/);
+  assert.match(cloudPage, /access\.data === true[\s\S]*canReadCloud[\s\S]*source="cloud"/);
   assert.match(uploadDialogSource, /forceRefreshCache, source/);
 });

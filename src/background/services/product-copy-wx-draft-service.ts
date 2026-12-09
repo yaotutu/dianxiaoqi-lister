@@ -493,10 +493,7 @@ export async function prepareWxDraftBoxProductFromCopyRecord(
     return prepared;
   } catch (error) {
     const message = errorMessage(error, '微信小店草稿数据生成失败');
-    logger.error('微信小店草稿数据生成失败', {
-      copyId: input.copyId,
-      error: message,
-    });
+    await logger.error('微信小店草稿数据生成失败', { copyId: input.copyId, reason: message }, error);
     await recordFailed({
       ...activityBase,
       title: '微信小店草稿数据生成失败',
@@ -623,6 +620,7 @@ export async function createPreparedWxDraftBoxProduct(
     return result;
   } catch (error) {
     const message = errorMessage(error, '微信小店商品草稿创建失败');
+    await logger.error('微信小店商品草稿创建失败', { copyId: input.copyId, reason: message }, error);
     await recordFailed({
       ...activityBase,
       title: '微信小店商品草稿创建失败',

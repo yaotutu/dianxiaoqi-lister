@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER } from '../../shared/product-copy-pricing';
@@ -17,6 +17,12 @@ interface TemplateFormValues {
   maxCategoryDepositYuan: number;
   isDefault: boolean;
 }
+
+const fieldGrid: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+  columnGap: 20,
+};
 
 /** 根据编辑/新建意图更新模板列表并确保有且仅有一个默认模板。 */
 function applyTemplateListChange(
@@ -42,7 +48,7 @@ export default function PublishingTemplatesCard() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<TemplateFormValues>();
   const [editing, setEditing] = useState<PublishingTemplateItem | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('basic');
   const [modalOpen, setModalOpen] = useState(false);
 
   const settingsQuery = useQuery({
@@ -76,7 +82,7 @@ export default function PublishingTemplatesCard() {
       maxCategoryDepositYuan: DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN / 100,
       isDefault: templates.length === 0,
     });
-    setAdvancedOpen(false);
+    setActiveTab('basic');
     setModalOpen(true);
   }
 
@@ -93,7 +99,7 @@ export default function PublishingTemplatesCard() {
       maxCategoryDepositYuan: (item.maxCategoryDepositFen ?? DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN) / 100,
       isDefault: item.isDefault,
     });
-    setAdvancedOpen(false);
+    setActiveTab('basic');
     setModalOpen(true);
   }
 
@@ -166,10 +172,6 @@ export default function PublishingTemplatesCard() {
       )}
     >
       <Space orientation="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">
-          全局共用模板，所有微信小店上架时均可直接选用；各店铺的微信运费模板请在「店铺管理」绑定。
-        </Typography.Text>
-
         {settingsQuery.error && <Alert type="error" title={settingsQuery.error.message} />}
         {saveTemplatesMutation.error && <Alert type="error" title={saveTemplatesMutation.error.message} />}
 
@@ -177,6 +179,7 @@ export default function PublishingTemplatesCard() {
           rowKey="id"
           size="small"
           pagination={false}
+          scroll={{ x: 650 }}
           loading={settingsQuery.isPending}
           dataSource={templates}
           columns={[
@@ -195,6 +198,11 @@ export default function PublishingTemplatesCard() {
               dataIndex: 'priceMultiplier',
               width: 120,
               render: (value: number) => `× ${value}`,
+            },
+            {
+              title: 'SKU 价格门槛',
+              width: 135,
+              render: (_, item) => item.minSkuPriceFen ? `¥${(item.minSkuPriceFen / 100).toFixed(2)}` : '未设置',
             },
             {
               title: '操作',
@@ -233,10 +241,11 @@ export default function PublishingTemplatesCard() {
       <Modal
         title={editing ? '编辑上架模板' : '新建上架模板'}
         open={modalOpen}
+        width={720}
         forceRender
         style={{ top: 16, paddingBottom: 16 }}
         styles={{
-          // 高级设置展开后只滚动表单，标题和保存按钮始终留在弹窗内。
+          // 小屏时滚动表单，标题和保存按钮始终留在弹窗内。
           container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
           header: { flexShrink: 0 },
           body: { minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' },
@@ -257,68 +266,98 @@ export default function PublishingTemplatesCard() {
           form={form}
           layout="vertical"
           onFinish={values => void handleModalSubmit(values)}
-          onFinishFailed={() => setAdvancedOpen(true)}
+          onFinishFailed={({ errorFields }) => {
+            const field = errorFields[0]?.name[0];
+            // 自动切换到首个校验失败的字段所在标签页。
+            setActiveTab(field === 'mainImageLimit' || field === 'detailImageLimit' || field === 'maxCategoryDepositYuan'
+              ? 'advanced' : 'basic');
+          }}
         >
-          <Form.Item
-            name="name"
-            label="模板名称"
-            rules={[
-              { required: true, whitespace: true, message: '请输入模板名称' },
-              { max: 40, message: '模板名称不超过 40 个字符' },
+          <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            size="small"
+            items={[
+              {
+                key: 'basic',
+                label: '基础设置',
+                forceRender: true,
+                children: (
+                  <>
+                    <div style={fieldGrid}>
+                      <Form.Item
+                        name="name"
+                        label="模板名称"
+                        rules={[
+                          { required: true, whitespace: true, message: '请输入模板名称' },
+                          { max: 40, message: '模板名称不超过 40 个字符' },
+                        ]}
+                      >
+                        <Input placeholder="例如：高利润模板 / 常规引流模板" />
+                      </Form.Item>
+                      <Form.Item name="platform" label="适用平台" rules={[{ required: true }]}>
+                        <Select options={[{ value: 'wxshop', label: '微信小店' }]} />
+                      </Form.Item>
+                      <Form.Item
+                        name="priceMultiplier"
+                        label="价格系数"
+                        rules={[{ required: true, type: 'number', min: 0.01, message: '请输入大于 0 的价格系数' }]}
+                      >
+                        <InputNumber min={0.01} step={0.1} style={{ width: '100%' }} />
+                      </Form.Item>
+                      <Form.Item
+                        name="minSkuPriceYuan"
+                        label="跳过低于此价格的 SKU（元）"
+                        extra="按加价前的货源价筛选。零价、负价和缺价始终跳过。"
+                        rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的价格门槛' }]}
+                      >
+                        <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
+                      </Form.Item>
+                    </div>
+                    <Form.Item name="isDefault" valuePropName="checked">
+                      <Checkbox disabled={Boolean(editing?.isDefault)}>
+                        设为默认模板（上架时自动优先选中）
+                      </Checkbox>
+                    </Form.Item>
+                  </>
+                ),
+              },
+              {
+                key: 'advanced',
+                label: '高级设置',
+                // 两个面板始终注册字段，用户在任一标签页保存都能校验完整模板。
+                forceRender: true,
+                children: (
+                  <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <Alert type="info" title="建议保留平台默认值。平台规则变更时可手动调整，实际能否上架以平台校验为准。" />
+                    <div style={fieldGrid}>
+                      {([
+                        { field: 'mainImageLimit', label: '主图上限', recommended: WX_SHOP_IMAGE_LIMITS.main, min: 3 },
+                        { field: 'detailImageLimit', label: '详情图上限', recommended: WX_SHOP_IMAGE_LIMITS.detail, min: 1 },
+                      ] as const).map(({ field, label, recommended, min }) => (
+                        <Form.Item key={field} label={label} extra={`微信小店预设 ${recommended} 张，留空时跟随预设。`}>
+                          <Space.Compact style={{ width: '100%' }}>
+                            <Form.Item name={field} noStyle rules={[{ type: 'integer', min, message: `请输入不小于 ${min} 的整数` }]}>
+                              <InputNumber min={min} precision={0} placeholder={String(recommended)} style={{ flex: 1, minWidth: 0 }} />
+                            </Form.Item>
+                            <Button onClick={() => form.setFieldValue(field, null)}>恢复默认</Button>
+                          </Space.Compact>
+                        </Form.Item>
+                      ))}
+                      <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
+                        extra="超过上限的商品会跳过，插件不会缴纳保证金。"
+                        rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的保证金上限' }]}>
+                        <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
+                      </Form.Item>
+                      <Form.Item name="autoApplyCategory" valuePropName="checked">
+                        <Checkbox>自动申请类目</Checkbox>
+                      </Form.Item>
+                    </div>
+                  </Space>
+                ),
+              },
             ]}
-          >
-            <Input placeholder="例如：高利润模板 / 常规引流模板" />
-          </Form.Item>
-          <Form.Item name="platform" label="适用平台" rules={[{ required: true }]}>
-            <Select options={[{ value: 'wxshop', label: '微信小店' }]} />
-          </Form.Item>
-          <Form.Item
-            name="priceMultiplier"
-            label="价格系数"
-            rules={[{ required: true, type: 'number', min: 0.01, message: '请输入大于 0 的价格系数' }]}
-          >
-            <InputNumber min={0.01} step={0.1} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="minSkuPriceYuan"
-            label="跳过低于此价格的 SKU（元）"
-            extra="按加价前的货源价筛选。设为 0 时保留所有有效正价规格，零价、负价和缺价规格始终跳过。"
-            rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的价格门槛' }]}
-          >
-            <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
-          </Form.Item>
-          <Button type="link" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(open => !open)}>
-            {advancedOpen ? '收起高级设置' : '高级设置'}
-          </Button>
-          <div hidden={!advancedOpen}>
-            <Alert type="info" title="建议保留平台默认值。平台规则变更时可手动调整，实际能否上架以平台校验为准。" />
-            {([
-              { field: 'mainImageLimit', label: '主图上限', recommended: WX_SHOP_IMAGE_LIMITS.main, min: 3 },
-              { field: 'detailImageLimit', label: '详情图上限', recommended: WX_SHOP_IMAGE_LIMITS.detail, min: 1 },
-            ] as const).map(({ field, label, recommended, min }) => (
-              <Form.Item key={field} label={label} extra={`微信小店预设 ${recommended} 张，留空时跟随预设。`}>
-                <Space.Compact style={{ width: '100%' }}>
-                  <Form.Item name={field} noStyle rules={[{ type: 'integer', min, message: `请输入不小于 ${min} 的整数` }]}>
-                    <InputNumber min={min} precision={0} placeholder={String(recommended)} style={{ flex: 1, minWidth: 0 }} />
-                  </Form.Item>
-                  <Button onClick={() => form.setFieldValue(field, null)}>恢复默认</Button>
-                </Space.Compact>
-              </Form.Item>
-            ))}
-            <Form.Item name="maxCategoryDepositYuan" label="类目保证金上限（元）"
-              extra="超过上限的商品会跳过，插件不会缴纳保证金。"
-              rules={[{ required: true, type: 'number', min: 0, max: Number.MAX_SAFE_INTEGER / 100, message: '请输入有效的保证金上限' }]}>
-              <InputNumber min={0} max={Number.MAX_SAFE_INTEGER / 100} precision={2} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="autoApplyCategory" valuePropName="checked">
-              <Checkbox>自动申请类目</Checkbox>
-            </Form.Item>
-          </div>
-          <Form.Item name="isDefault" valuePropName="checked">
-            <Checkbox disabled={Boolean(editing?.isDefault)}>
-              设为默认模板（上架时自动优先选中）
-            </Checkbox>
-          </Form.Item>
+          />
         </Form>
       </Modal>
     </Card>

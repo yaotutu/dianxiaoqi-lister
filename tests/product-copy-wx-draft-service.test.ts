@@ -314,7 +314,7 @@ test('records a failed prepare log with the failed image index when image upload
   assert.equal(addRequests.length, 0);
   assert.equal(failedLogs.length, 1);
   assert.equal(failedLogs[0].title, '微信小店草稿数据生成失败');
-  assert.deepEqual(failedLogs[0].error, { message: '第 2/5 张商品图片上传失败：图片服务拒绝上传' });
+  assert.deepEqual(failedLogs[0].error, { message: '第 2/5 张商品图片上传失败：图片服务拒绝上传。图片来源检查：未启用文件上传；原链接下载成功；微信按链接上传失败' });
 });
 
 test('prepares preview data without running the WeChat category precheck', async () => {

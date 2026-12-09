@@ -20,6 +20,19 @@ export interface ProductCatalogSubmission {
   snapshot: CatalogSnapshot;
   nextAt: number;
   attempts: number;
+  /** 与快照入口顺序一致的浏览器展示地址，只用于本机取图。 */
+  renderedImages?: Record<string, string>;
   /** 一旦开始请求，后续重试只发往同一服务端和账号。 */
   destination?: string;
+}
+
+/** 顺序与服务端一致，用于逐张上传时定位原始地址。 */
+export function collectCatalogImageUrls(snapshot: Pick<CatalogSnapshot, 'images' | 'sku' | 'detail'>) {
+  return [...new Set([
+    ...snapshot.images.main,
+    ...snapshot.images.detail,
+    ...snapshot.detail.images,
+    ...snapshot.sku.matrix.map(row => row.imageUrl),
+    ...snapshot.sku.properties.flatMap(row => row.values.map(value => value.imageUrl ?? '')),
+  ].filter(Boolean))];
 }

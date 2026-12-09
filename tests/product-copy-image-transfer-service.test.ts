@@ -223,3 +223,36 @@ test('uploads a stored image as a file even when the source URL is expired', asy
   });
   assert.equal(uploaded.get(sourceUrl), 'https://mmecimage.cn/p/example.jpg');
 });
+
+test('includes archive decisions in the failure shown in batch progress', async () => {
+  const listing = oneImageListing();
+  listing.images.main = [listing.images.main[0]!];
+  const client = {
+    async uploadImageFile() { assert.fail('没有本机文件时不可调用文件上传'); },
+    async uploadImageByUrl() { throw new Error('微信小店接口返回错误 10020253：原图url打开返回404'); },
+  } as Partial<WxShopListingClient> as WxShopListingClient;
+
+  await assert.rejects(uploadWxDraftSourceImages(listing, client, {
+    logger: silentLogger(),
+    readLocalImage: async () => undefined,
+    downloadImage: async () => { throw new Error('HTTP 404'); },
+  }), /10020253.*本机归档未找到图片；云端归档读取失败；原链接下载失败；微信按链接上传失败/u);
+});
+
+test('archive validation rejects an undecodable primary response and uses the rendered fallback', async () => {
+  const primary = 'https://img.alicdn.com/high-resolution.jpg';
+  const rendered = 'https://img.alicdn.com/rendered.jpg';
+  const requested: string[] = [];
+  const result = await downloadProductCopyImage({ sourceUrl: primary, role: 'detail', candidates: [primary, rendered] }, {
+    fetch: async url => {
+      requested.push(String(url));
+      return new Response(String(url) === primary ? 'invalid' : 'valid', { headers: { 'Content-Type': 'image/jpeg' } });
+    },
+    validateImage: async blob => {
+      if (await blob.text() === 'invalid') throw new Error('图片无法解码');
+    },
+  });
+  assert.deepEqual(requested, [primary, rendered]);
+  assert.equal(result.fetchedUrl, rendered);
+  assert.equal(result.sourceUrl, primary);
+});

@@ -562,8 +562,20 @@ export function readTaobaoProductSnapshotFromDocument(root: Document, url: strin
   const itemId = current?.searchParams.get('id')?.trim() || '';
   const { mainImages, detailImages } = readProductImages(root);
   const shopName = readShopName(root);
-  const mainAssets = mainImages.map(image => imageAsset(image, 'fallback', 'documentDom')).filter((asset): asset is TaobaoProductImageAsset => Boolean(asset));
-  const detailAssets = detailImages.map(image => imageAsset(image, 'fallback', 'documentDom')).filter((asset): asset is TaobaoProductImageAsset => Boolean(asset));
+  const rendered = new Map<string, string>();
+  for (const image of Array.from(root.querySelectorAll('img'))) {
+    if (!image.complete || image.naturalWidth <= 1 || !imageLooksLikeProduct(image.currentSrc)) continue;
+    for (const url of [image.currentSrc, image.getAttribute('src'), image.getAttribute('data-src'),
+      image.getAttribute('data-ks-lazyload'), image.getAttribute('data-original'), image.getAttribute('data-lazy-src')]) {
+      if (url) rendered.set(normalizeImageUrl(url), image.currentSrc);
+    }
+  }
+  function withRendered(source: string) {
+    const asset = imageAsset(source, 'fallback', 'documentDom');
+    return asset && { ...asset, currentSrc: rendered.get(asset.normalizedUrl) };
+  }
+  const mainAssets = mainImages.map(withRendered).filter(asset => asset !== null);
+  const detailAssets = detailImages.map(withRendered).filter(asset => asset !== null);
   return {
     identity: {
       url: normalizeProductPageUrl(url, itemId),

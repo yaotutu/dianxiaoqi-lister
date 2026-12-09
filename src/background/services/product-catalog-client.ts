@@ -29,7 +29,7 @@ export async function requestCatalog(
     headers: { Authorization: `Bearer ${connection.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body,
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(body && path.includes('/images/') ? 45000 : 15000),
   });
 }
 

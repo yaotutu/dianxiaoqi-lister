@@ -166,6 +166,11 @@ export async function collectTaobaoProductSnapshotFromSources(
     return documentFallback(fallback, '页面模型商品 ID 与当前页面不一致，已使用页面可见数据');
   }
   const merged = mergeSnapshot(snapshot, fallback);
+  // 页面模型优先提供原始地址，渲染地址仅作为同一图片的取图候选。
+  const rendered = new Map(fallback.images.assets.filter(asset => asset.currentSrc)
+    .map(asset => [asset.normalizedUrl, asset.currentSrc]));
+  for (const asset of merged.images.assets) asset.currentSrc ??= rendered.get(asset.normalizedUrl);
+
   return pageWorldPayload.pageModel
     ? merged
     : documentFallback(merged, '源页面未提供可读的商品模型，已保留页面可见数据');

@@ -178,6 +178,7 @@ function detailImageAsset(image: HTMLImageElement, sourceSelector: string): Taob
   return {
     url: rawUrl,
     normalizedUrl,
+    currentSrc: image.complete && image.naturalWidth > 1 ? image.currentSrc : undefined,
     role: 'detail',
     source: 'detailDom',
     sourceSelector,

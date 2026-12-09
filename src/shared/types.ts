@@ -464,6 +464,7 @@ export type TaobaoProductImageSource = 'pageModel' | 'detailDom' | 'documentDom'
 export interface TaobaoProductImageAsset {
   url: string;
   normalizedUrl: string;
+  currentSrc?: string;
   role: TaobaoProductImageRole;
   source: TaobaoProductImageSource;
   sourceSelector?: string;

@@ -1,7 +1,9 @@
-import type { ProductCatalogSubmission } from '../../shared/product-catalog.ts';
+import { collectCatalogImageUrls, type ProductCatalogSubmission } from '../../shared/product-catalog.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
 import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
+import { archiveProductCopyImages } from './product-copy-image-transfer-service.ts';
+import { readProductCopyImage } from './product-copy-image-opfs.ts';
 import { getCatalogConnection, requestCatalog } from './product-catalog-client.ts';
 
 const ALARM = 'product-catalog-sync';
@@ -9,6 +11,11 @@ const MAX_ATTEMPTS = 5;
 const MAX_BODY = 256 * 1024;
 const logger = createDiagnosticLogger({ domain: 'productCopy', component: 'catalog-sync' });
 let flushing: Promise<void> | undefined;
+
+export function renderedCatalogImages(record: ProductCopyRecord) {
+  return Object.fromEntries(record.images.assets.flatMap(asset =>
+    asset.currentSrc ? [[asset.normalizedUrl, asset.currentSrc]] : []));
+}
 
 /** 生成快照和稳定任务 ID，利用同一次本地事务保存商品与待传队列。 */
 export function createCatalogSubmission(record: ProductCopyRecord): ProductCatalogSubmission | null {
@@ -22,7 +29,7 @@ export function createCatalogSubmission(record: ProductCopyRecord): ProductCatal
       title, shop, seller, category, price, images: { main: images.main, detail: images.detail },
       detail, params, sku, sales, delivery, missingFields, collectedAt,
     },
-    nextAt: Date.now(), attempts: 0,
+    nextAt: Date.now(), attempts: 0, renderedImages: renderedCatalogImages(record),
   };
   const sizeBytes = new TextEncoder().encode(submissionBody(task)).byteLength;
   if (sizeBytes <= MAX_BODY) return task;
@@ -31,7 +38,47 @@ export function createCatalogSubmission(record: ProductCopyRecord): ProductCatal
 }
 
 function submissionBody(task: ProductCatalogSubmission): string {
-  return JSON.stringify({ taskId: task.taskId, snapshot: task.snapshot });
+  return JSON.stringify({ taskId: task.taskId, snapshot: task.snapshot, clientImages: true });
+}
+
+function toBase64(bytes: Uint8Array) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return btoa(binary);
+}
+
+async function uploadArchivedImages(
+  task: ProductCatalogSubmission, connection: NonNullable<Awaited<ReturnType<typeof getCatalogConnection>>>,
+  receipt: { published?: boolean; uploaded?: string[] },
+) {
+  if (receipt.published) return new Response(null, { status: 200 });
+  const copyId = `${task.snapshot.identity.platform}:${task.snapshot.identity.itemId}`;
+  const urls = collectCatalogImageUrls(task.snapshot);
+  await archiveProductCopyImages(`${copyId}:${task.snapshot.collectedAt}`, copyId, urls, task.renderedImages ?? {}, logger);
+  const uploaded = new Set(receipt.uploaded ?? []);
+  const path = `/submissions/${task.taskId}`;
+  for (const [index, url] of urls.entries()) {
+    if (uploaded.has(String(index))) continue;
+    const image = await readProductCopyImage(url).catch(() => undefined);
+    if (!image || image.size > 3 * 1024 * 1024) {
+      await logger.warn('云归档缺少可上传的本地图片', { copyId, imageIndex: index + 1, imageCount: urls.length,
+        reason: image ? '超过云端单图大小限制' : '本机没有归档文件' });
+      continue;
+    }
+    const result = await requestCatalog(connection, `${path}/images/${index}`,
+      JSON.stringify({ data: toBase64(new Uint8Array(await image.arrayBuffer())) }));
+    if (result.status === 422) {
+      const payload = await result.json().catch(() => undefined) as { error?: { message?: string } } | undefined;
+      await logger.warn('云归档跳过图片', {
+        copyId, imageIndex: index + 1, imageCount: urls.length, status: result.status, reason: payload?.error?.message,
+      });
+      continue;
+    }
+    if (!result.ok) return result;
+  }
+  return requestCatalog(connection, `${path}/publish`, '{}');
 }
 
 /** 对恢复频率做退避。日限额和短时限流只推迟任务，不消耗重试次数。 */
@@ -42,13 +89,18 @@ async function deliver(task: ProductCatalogSubmission, connection: NonNullable<A
   await logger.info('开始上传云商品快照', trace);
   let status: number | undefined;
   try {
-    const response = await requestCatalog(connection, '/submissions', submissionBody(task));
-    status = response.status;
-    if (status === 202) {
-      await outbox.delete(task.taskId);
-      await logger.info('云服务已受理，等待图片归档', { ...trace, status });
-      return;
+    let response = await requestCatalog(connection, '/submissions', submissionBody(task));
+    if (response.status === 202) {
+      response = await uploadArchivedImages(task, connection, await response.json());
+      if (response.ok) {
+        await outbox.delete(task.taskId);
+        const summary = await response.json().catch(() => undefined) as { archived?: number; missing?: number } | undefined;
+        await logger.info('云商品同步完成', { ...trace, status: response.status,
+          reason: summary?.archived === undefined ? '服务端已发布' : `已归档 ${summary.archived} 张，缺失 ${summary.missing ?? 0} 张` });
+        return;
+      }
     }
+    status = response.status;
     const payload = await response.json().catch(() => undefined) as
       { requestId?: string; code?: string; error?: { code?: string; message?: string } } | undefined;
     const field = /^商品快照字段无效：([\w.]+)$/u.exec(payload?.error?.message ?? '')?.[1]

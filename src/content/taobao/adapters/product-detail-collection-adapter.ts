@@ -756,3 +756,36 @@ export function sanitizeTaobaoProductPageModel(pageModel: unknown): unknown {
     },
   });
 }
+
+/** 从已脱敏模型保留可直接交给采集适配器重放的主图与 SKU 输入。 */
+export function readProductImageAndSkuReplayModel(pageModel: unknown) {
+  if (!isRecord(pageModel)) return undefined;
+  const scalars = (record: unknown, keys: string[]) => Object.fromEntries(keys.flatMap(key => {
+    const value = isRecord(record) ? record[key] : undefined;
+    return typeof value === 'string' || typeof value === 'number' ? [[key, value]] : [];
+  }));
+  const item = getRecord(pageModel, 'item');
+  const head = getRecord(getRecord(pageModel, 'componentsVO'), 'headImageVO');
+  const skuBase = getRecord(pageModel, 'skuBase');
+  const sku2info = getRecord(getRecord(pageModel, 'skuCore'), 'sku2info');
+  const skus = getArray(skuBase, 'skus').map(sku => scalars(sku, ['skuId', 'propPath']));
+  // 适配器只根据货号查价和库存，货号 0 用于读取商品价格区间。
+  const skuIds = new Set(['0', ...skus.map(sku => getString(sku, 'skuId'))]);
+  return {
+    item: { ...scalars(item, ['itemId']), images: getArray(item, 'images').filter(value => typeof value === 'string') },
+    componentsVO: { headImageVO: { images: getArray(head, 'images').filter(value => typeof value === 'string') } },
+    skuBase: {
+      skus,
+      props: getArray(skuBase, 'props').map(prop => ({
+        ...scalars(prop, ['pid', 'name']),
+        values: getArray(prop, 'values').map(value => scalars(value, ['vid', 'name', 'image'])),
+      })),
+    },
+    skuCore: {
+      sku2info: Object.fromEntries(Object.entries(sku2info).filter(([id]) => skuIds.has(id)).map(([id, info]) => [id, {
+        ...scalars(info, ['quantity', 'quantityText', 'logisticsTime']),
+        price: scalars(getRecord(info, 'price'), ['priceText', 'priceMoney', 'priceDesc']),
+      }])),
+    },
+  };
+}

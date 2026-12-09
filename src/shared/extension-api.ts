@@ -1,3 +1,4 @@
+import type { CollectionReportInput } from './collection-report.ts';
 import type { EditableProduct } from './editable-product.ts';
 import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
@@ -107,6 +108,8 @@ export const extensionApi = {
     finish: (taskId: string) => invoke('shopCollection:finish', taskId),
   },
   productLibrary: {
+    reportAvailability: (id: string, collectedAt: number) => invoke('productLibrary:reportAvailability', id, collectedAt),
+    submitReport: (input: CollectionReportInput) => invoke('productLibrary:submitReport', input),
     previewImage: (url: string, cloud: boolean, hash?: string) => invoke('productLibrary:previewImage', url, cloud, hash),
     versions: (id: string, cloud: boolean) => invoke('productLibrary:versions', id, cloud),
     edit: (id: string, cloud: boolean, updatedAt: number, content: EditableProduct) =>

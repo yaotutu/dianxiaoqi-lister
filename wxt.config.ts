@@ -33,6 +33,7 @@ const EXTENSION_PERMISSIONS = [
   'scripting',
   'tabGroups',
   'alarms',
+  'pageCapture',
 ];
 
 function formatBuildTime(date = new Date()): string {

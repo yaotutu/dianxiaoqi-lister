@@ -70,5 +70,5 @@ test('current-page and link collection share snapshot extraction and local recor
   assert.match(source('src/background/router/create-background-router.ts'), /'productCopy:saveCurrentPage'/);
   assert.match(workflow, /saveCurrentPage\(await collectProductSnapshot\('manual'\)\)/);
   assert.match(workflow, /complete\(session.id, await collectProductSnapshot\('batch'\)\)/);
-  assert.equal([...service.matchAll(/await persistProductSnapshot\(snapshot\)/g)].length, 2);
+  assert.equal([...service.matchAll(/await persistProductSnapshot\(snapshot, (?:tabId|senderTabId)\)/g)].length, 2);
 });

@@ -1,3 +1,4 @@
+import { captureCollectionEvidence, storeCollectionEvidence } from './collection-report-service.ts';
 import { v4 as uuidv4 } from 'uuid';
 import type {
   ProductCopyRecord,
@@ -288,9 +289,16 @@ export async function resolveProductCopyChallenge(sessionId: string): Promise<Pr
   return next;
 }
 
-async function persistProductSnapshot(snapshot: TaobaoProductSnapshot): Promise<ProductCopyRecord> {
+async function persistProductSnapshot(snapshot: TaobaoProductSnapshot, tabId: number): Promise<ProductCopyRecord> {
+  const capture = captureCollectionEvidence(tabId, snapshot).catch(() => undefined);
   const enriched = await enrichTaobaoProductSnapshotWithItemcat(snapshot);
   const listing = await saveProductCopyRecord(toProductCopyRecord(enriched));
+  const evidence = await capture;
+  if (evidence && evidence.id === listing.id && evidence.collectedAt === listing.collectedAt) {
+    await storeCollectionEvidence({ ...evidence, evidence: { ...evidence.evidence, missingFields: listing.missingFields,
+      savedImageCounts: { main: listing.images.main.length, detail: listing.images.detail.length },
+    } }).catch(() => {});
+  }
   // 商品资料先保存，图片下载在后台继续，个别图片失败不会中断采集。
   void archiveProductCopyImages(`${listing.id}:${listing.collectedAt}`, listing.id, collectCatalogImageUrls(listing),
     renderedCatalogImages(listing), imageArchiveLogger).catch(() => {});
@@ -299,6 +307,7 @@ async function persistProductSnapshot(snapshot: TaobaoProductSnapshot): Promise<
 
 export async function saveCurrentPageProductCopy(
   senderUrl: string,
+  tabId: number,
   snapshot: TaobaoProductSnapshot,
 ): Promise<ProductCopyRecord> {
   const url = normalizeTaobaoProductUrl(senderUrl);
@@ -309,7 +318,7 @@ export async function saveCurrentPageProductCopy(
       snapshot.identity.platform !== platform) {
     throw new Error('当前商品已变化，请重新采集');
   }
-  const listing = await persistProductSnapshot(snapshot);
+  const listing = await persistProductSnapshot(snapshot, tabId);
   emitProductCopyEvent('productCopy:currentPageSaved', listing);
   return listing;
 }
@@ -317,12 +326,14 @@ export async function saveCurrentPageProductCopy(
 export async function completeProductCopySession(
   sessionId: string,
   snapshot: TaobaoProductSnapshot,
+  senderTabId?: number,
 ): Promise<ProductCopyRecord> {
   await restoreProductCopySession();
   const session = getFreshSession(sessionId);
   if (!session) throw new Error('商品采集会话已过期，请重新采集');
   if (isTerminalSession(session) || activeSessionId !== sessionId) throw new Error('商品采集任务已结束');
-  const listing = await persistProductSnapshot(snapshot);
+  if (senderTabId === undefined || senderTabId !== session.tabId) throw new Error('采集标签页不匹配');
+  const listing = await persistProductSnapshot(snapshot, senderTabId);
   const next = {
     ...session,
     status: 'completed' as const,

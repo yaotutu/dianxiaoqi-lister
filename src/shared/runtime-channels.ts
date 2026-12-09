@@ -1,3 +1,4 @@
+import type { CollectionReportInput } from './collection-report.ts';
 import type { EditableProduct, ProductVersions } from './editable-product.ts';
 import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
@@ -84,6 +85,8 @@ export interface RuntimeChannels {
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
   'productLibrary:previewImage': { args: [url: string, cloud: boolean, hash?: string]; result: string | null };
+  'productLibrary:reportAvailability': { args: [id: string, collectedAt: number]; result: { pageBytes: number; pageStatus?: string } };
+  'productLibrary:submitReport': { args: [input: CollectionReportInput]; result: string };
   'productLibrary:versions': { args: [id: string, cloud: boolean]; result: ProductVersions };
   'productLibrary:edit': { args: [id: string, cloud: boolean, updatedAt: number, content: EditableProduct]; result: void };
   'productCatalog:access': { args: []; result: boolean };

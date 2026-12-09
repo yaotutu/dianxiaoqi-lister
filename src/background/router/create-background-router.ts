@@ -44,6 +44,8 @@ const FEATURE_CHANNELS = {
   'shopCollection:finish': null,
   'shopCollection:collect': null,
   'productLibrary:previewImage': null,
+  'productLibrary:reportAvailability': null,
+  'productLibrary:submitReport': null,
   'productLibrary:versions': null,
   'productLibrary:edit': null,
   'productCatalog:access': null,

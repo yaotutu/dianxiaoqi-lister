@@ -1,3 +1,4 @@
+import type { CollectionEvidenceRecord } from '../services/collection-report-service.ts';
 import type { DiagnosticEntry } from '../../shared/diagnostic-log';
 import type { ShopScope } from '../../shared/shop-binding';
 import type { ListingSourceSyncRecord } from '../../shared/listing-source';
@@ -112,6 +113,7 @@ export class ExtensionDb extends Dexie {
 
   listingSourceSync!: Table<ListingSourceSyncRecord, [string, string]>;
   productCatalogOutbox!: Table<ProductCatalogSubmission, string>;
+  collectionEvidence!: Table<CollectionEvidenceRecord, string>;
   diagnosticLogs!: Table<DiagnosticEntry, number>;
   productAuditRuns!: Table<ProductAuditRun, string>;
 
@@ -145,6 +147,7 @@ export class ExtensionDb extends Dexie {
     this.version(6).stores({ shopBackupTasks: null });
     this.version(7).stores({ diagnosticLogs: '++id, timestamp' });
     this.version(8).stores({ productCopyRecords: null, productLibraryRecords: 'id, updatedAt' });
+    this.version(9).stores({ collectionEvidence: 'id, collectedAt' });
   }
 }
 

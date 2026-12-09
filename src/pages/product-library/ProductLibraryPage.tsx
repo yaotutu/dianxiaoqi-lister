@@ -1,7 +1,8 @@
+import CollectionReportDialog from './CollectionReportDialog';
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Dropdown, Empty, Input, Modal, Popconfirm, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Space, Spin, Table, Tag, Typography, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
 import type { ProductLibraryRow } from '../../shared/product-catalog';
 import type { Account } from '../../shared/types';
@@ -25,6 +26,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   const [uploadProducts, setUploadProducts] = useState<ProductLibraryRow[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [previewId, setPreviewId] = useState<string>();
+  const [reportProduct, setReportProduct] = useState<{ id: string; title: string; collectedAt: number }>();
   const [showDiff, setShowDiff] = useState(false);
   const [dirty, setDirty] = useState(false);
   function closePreview() {
@@ -213,30 +215,22 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
             },
             {
               title: '操作',
-              width: 156,
+              width: cloud ? 232 : 210,
               fixed: 'right',
               render: (_, item) => (
-                <Space size={4} wrap>
+                <Space size={4}>
                   <Button size="small" type="primary" onClick={() => setUploadProducts([item])}>上传草稿箱</Button>
-                  <Dropdown trigger={['click']} menu={{ items: [
-                    { key: 'preview', label: '预览', onClick: () => setPreviewId(item.id) },
-                    cloud ? {
-                      key: 'import', label: '加入本地',
-                      disabled: importMutation.isPending && importMutation.variables === item.id,
-                      onClick: () => importMutation.mutate(item.id),
-                    } : {
-                      key: 'delete', label: '删除', danger: true,
-                      disabled: removeMutation.isPending && removeMutation.variables === item.id,
-                      onClick: () => Modal.confirm({
-                        title: '确认删除该本地商品？',
-                        content: '只删除本地采集快照，不影响已在微信小店创建的草稿。',
-                        okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
-                        onOk: () => removeMutation.mutateAsync(item.id),
-                      }),
-                    },
-                  ] }}>
-                    <Button type="text" size="small">更多</Button>
-                  </Dropdown>
+                  <Button size="small" onClick={() => setPreviewId(item.id)}>预览</Button>
+                  {cloud
+                    ? <Button size="small" loading={importMutation.isPending && importMutation.variables === item.id}
+                        onClick={() => importMutation.mutate(item.id)}>加入本地</Button>
+                    : <Button size="small" danger loading={removeMutation.isPending && removeMutation.variables === item.id}
+                        onClick={() => Modal.confirm({
+                          title: '确认删除该本地商品？',
+                          content: '只删除本地采集快照，不影响已在微信小店创建的草稿。',
+                          okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
+                          onOk: () => removeMutation.mutateAsync(item.id),
+                        })}>删除</Button>}
                 </Space>
               ),
             },
@@ -257,6 +251,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
           footer: { flexShrink: 0 },
         }}
         footer={<Space>
+          {preview && <Button onClick={() => setReportProduct(preview)}>报告采集问题</Button>}
           {dirty ? <Popconfirm title="放弃尚未保存的修改？" onConfirm={closePreview} okText="放弃修改">
             <Button>关闭</Button>
           </Popconfirm> : <Button onClick={closePreview}>关闭</Button>}
@@ -292,6 +287,8 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
         {preview && showDiff && versions.data?.original &&
           <ProductVersionDiff current={preview} original={versions.data.original} />}
       </Modal>
+
+      {reportProduct && <CollectionReportDialog product={reportProduct} close={() => setReportProduct(undefined)} />}
 
       {uploadProducts.length > 0 && (
         <StoreDraftUploadDialog

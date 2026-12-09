@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildTaobaoProductSnapshotFromPageModel,
   sanitizeTaobaoProductPageModel,
+  readProductImageAndSkuReplayModel,
 } from '../src/content/taobao/adapters/product-detail-collection-adapter.ts';
 import { collectTaobaoProductSnapshotFromSources } from '../src/content/taobao/runtime/product-copy-workflow.ts';
 
@@ -549,4 +550,18 @@ test('keeps a root-only category separate from the actual product category', () 
     url: 'https://item.taobao.com/item.htm?id=860484438535',
   });
   assert.deepEqual(snapshot.category.source, { rootId: '50013886' });
+});
+
+test('feedback model replays main images and SKU extraction without unrelated data', () => {
+  const url = 'https://item.taobao.com/item.htm?id=1010211244888';
+  const original = buildTaobaoProductSnapshotFromPageModel({ pageModel, url });
+  const model = JSON.parse(JSON.stringify(readProductImageAndSkuReplayModel(original.rawModel)));
+  const replay = buildTaobaoProductSnapshotFromPageModel({ pageModel: model, url });
+  assert.ok(original.images.main.length);
+  assert.ok(original.sku.matrix.length);
+  assert.deepEqual(replay.images.main, original.images.main);
+  assert.deepEqual(replay.sku, original.sku);
+  assert.deepEqual(replay.price, original.price);
+  assert.equal(model.seller, undefined);
+  assert.equal(model.item.title, undefined);
 });

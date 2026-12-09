@@ -1,3 +1,5 @@
+import { collectionReportAvailability, submitCollectionReport } from '../services/collection-report-service.ts';
+import type { CollectionReportInput } from '../../shared/collection-report.ts';
 import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
 import { editLocalProduct, getLocalProductVersions } from '../store/product-copy-record-repository.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
@@ -132,6 +134,8 @@ export function createProductCopyRuntimeHandlers(
       if (localDraft?.productId !== productId) throw new Error('该微信商品与当前店铺和本地商品的上架记录不匹配');
       return runSingleAuditPublication(accountId, productId, action);
     },
+    'productLibrary:reportAvailability': ([id, collectedAt]) => collectionReportAvailability(id as string, collectedAt as number),
+    'productLibrary:submitReport': ([input]) => submitCollectionReport(input as CollectionReportInput),
     async 'productLibrary:previewImage'([url, cloud, hash]) {
       if (typeof url !== 'string' || typeof cloud !== 'boolean') return null;
       const image = cloud ? (typeof hash === 'string' ? await readCatalogImageByHash(hash) : undefined)
@@ -203,10 +207,10 @@ export function createProductCopyRuntimeHandlers(
       if (sender?.tab?.id === undefined || sender.frameId !== 0 || !sender.url) {
         throw new Error('请在淘宝或天猫商品详情页采集');
       }
-      return saveCurrentPageProductCopy(sender.url, snapshot as TaobaoProductSnapshot);
+      return saveCurrentPageProductCopy(sender.url, sender.tab.id, snapshot as TaobaoProductSnapshot);
     },
-    async 'productCopy:complete'(args) {
-      return completeProductCopySession(args[0] as string, args[1] as TaobaoProductSnapshot);
+    async 'productCopy:complete'(args, sender) {
+      return completeProductCopySession(args[0] as string, args[1] as TaobaoProductSnapshot, sender?.tab?.id);
     },
     async 'productCopy:fail'(args) {
       return failProductCopySession(args[0] as string, args[1] as string);

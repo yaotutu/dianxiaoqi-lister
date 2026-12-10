@@ -252,8 +252,52 @@ function isPlatformTpsImageUrl(url: string): boolean {
   return /!!600000\d+-\d+-tps-\d+-\d+/iu.test(url);
 }
 
+function isDetailPlaceholderUrl(url: string): boolean {
+  return /^https:\/\/g\.alicdn\.com\/s\.gif(?:[?#]|$)/iu.test(url);
+}
+
+export function readDetailImageAsset(image: Pick<HTMLImageElement, 'getAttribute' | 'complete' | 'currentSrc' | 'naturalWidth' | 'naturalHeight' | 'width' | 'height'>, sourceSelector: string): TaobaoProductImageAsset | null {
+  const lazyAttrs: Record<string, string> = {};
+  for (const name of ['data-src', 'data-ks-lazyload', 'data-original', 'data-lazy-src', 'src']) {
+    const value = image.getAttribute(name)?.trim();
+    if (value) lazyAttrs[name] = value;
+  }
+  const rawUrl = lazyAttrs['data-src']
+    || lazyAttrs['data-ks-lazyload']
+    || lazyAttrs['data-original']
+    || lazyAttrs['data-lazy-src']
+    || lazyAttrs.src
+    || '';
+  const normalizedUrl = normalizeImageUrl(rawUrl);
+  if (!normalizedUrl || !/alicdn\.com|taobaocdn\.com|tbcdn\.cn/i.test(normalizedUrl)) return null;
+  if (isDetailPlaceholderUrl(normalizedUrl)) return null;
+
+  // 懒加载时真实地址可能已经写入 data-src，浏览器却仍在显示占位图。
+  // 只有已解码的当前资源与待采集地址对应时，尺寸才属于这张图。
+  const loaded = image.complete && image.naturalWidth > 0 && image.naturalHeight > 0
+    && normalizeImageUrl(image.currentSrc || '') === normalizedUrl;
+  const flags: string[] = [];
+  if (/g\.alicdn\.com\/s\.gif/i.test(lazyAttrs.src || '')) flags.push('placeholderSrc');
+  if (/6000000002284-2-tps/i.test(normalizedUrl)) flags.push('platformPriceDescription');
+  if (!loaded) flags.push('notLoadedYet');
+  return {
+    url: rawUrl,
+    normalizedUrl,
+    currentSrc: loaded && image.naturalWidth > 1 ? image.currentSrc : undefined,
+    role: 'detail',
+    source: 'detailDom',
+    sourceSelector,
+    width: loaded ? image.width || undefined : undefined,
+    height: loaded ? image.height || undefined : undefined,
+    naturalWidth: loaded ? image.naturalWidth : undefined,
+    naturalHeight: loaded ? image.naturalHeight : undefined,
+    lazyAttrs,
+    flags,
+  };
+}
+
 function isNonProductDetailImageUrl(url: string): boolean {
-  return isPlatformTpsImageUrl(url);
+  return isPlatformTpsImageUrl(url) || isDetailPlaceholderUrl(url);
 }
 
 function isNonProductDetailImageAsset(asset: TaobaoProductImageAsset): boolean {

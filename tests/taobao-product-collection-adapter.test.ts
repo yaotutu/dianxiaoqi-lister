@@ -4,6 +4,7 @@ import {
   buildTaobaoProductSnapshotFromPageModel,
   sanitizeTaobaoProductPageModel,
   readProductImageAndSkuReplayModel,
+  readDetailImageAsset,
 } from '../src/content/taobao/adapters/product-detail-collection-adapter.ts';
 import { collectTaobaoProductSnapshotFromSources } from '../src/content/taobao/runtime/product-copy-workflow.ts';
 
@@ -564,4 +565,31 @@ test('feedback model replays main images and SKU extraction without unrelated da
   assert.deepEqual(replay.price, original.price);
   assert.equal(model.seller, undefined);
   assert.equal(model.item.title, undefined);
+});
+
+test('keeps lazy detail addresses while filtering loaded icons, platform images and placeholders', () => {
+  const url = 'https://item.taobao.com/item.htm?id=1010211244888';
+  const loaded = 'https://img.alicdn.com/loaded.jpg';
+  const lazy = 'https://img.alicdn.com/lazy.jpg';
+  const icon = 'https://img.alicdn.com/icon.jpg';
+  const platform = 'https://img.alicdn.com/O1CN01sample_!!6000000002284-2-tps-1125-1446.png';
+  const placeholder = 'https://g.alicdn.com/s.gif';
+  function asset(src: string, currentSrc: string, size: number, lazySrc?: string) {
+    return readDetailImageAsset({
+      getAttribute: name => name === 'src' ? src : name === 'data-src' ? lazySrc ?? null : null,
+      currentSrc, complete: true, naturalWidth: size, naturalHeight: size, width: size, height: size,
+    }, '.descV8-container');
+  }
+  const lazyAsset = asset(placeholder, placeholder, 1, lazy);
+  assert.equal(lazyAsset?.naturalWidth, undefined);
+  assert.equal(lazyAsset?.currentSrc, undefined);
+  const loadedAsset = asset(loaded, loaded + '_750x750.jpg', 750);
+  assert.equal(loadedAsset?.naturalWidth, 750);
+  const images = [loadedAsset, lazyAsset, asset(icon, icon, 84),
+    asset(placeholder, placeholder, 1, platform), asset(placeholder, placeholder, 1)]
+    .filter(image => image !== null);
+  const snapshot = buildTaobaoProductSnapshotFromPageModel({
+    pageModel, url, detailContent: { source: 'detailDom', text: '', images },
+  });
+  assert.deepEqual(snapshot.images.detail, [loaded, lazy]);
 });

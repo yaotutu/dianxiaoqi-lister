@@ -1,4 +1,4 @@
-import { findProductDetailRoot, readTaobaoProductSnapshotFromDocument } from '../src/content/taobao/adapters/product-detail-collection-adapter';
+import { findProductDetailRoot, readDetailImageAsset, readTaobaoProductSnapshotFromDocument } from '../src/content/taobao/adapters/product-detail-collection-adapter';
 import {
   TAOBAO_PRODUCT_COLLECTION_REQUEST_EVENT,
   TAOBAO_PRODUCT_COLLECTION_RESPONSE_EVENT,
@@ -19,19 +19,6 @@ const PUBLIC_DELIVERY_KEYS = [
   'shippingFee',
   'logisticsTime',
 ];
-
-function normalizeImageUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return '';
-  const url = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed.replace(/^http:\/\//i, 'https://');
-  /**
-   * 淘宝 `~crop...~_!!seller.jpg` 里的 `_!!seller.jpg` 是真实文件名，
-   * 只移除中间变换段，不能把后半截图片名一起删掉。
-   */
-  return url
-    .replace(/~(?:crop|tplv|resize|q\d+|webp)[^~?#]*~/i, '')
-    .replace(/_(?:\d+x\d+(?:q\d+)?|sum|webp)\.(jpg|jpeg|png|webp)(?=$|[?#])/i, '');
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -157,44 +144,10 @@ function selectorForRoot(root: ParentNode): string {
   return 'document';
 }
 
-function detailImageAsset(image: HTMLImageElement, sourceSelector: string): TaobaoProductImageAsset | null {
-  const lazyAttrs: Record<string, string> = {};
-  for (const name of ['data-src', 'data-ks-lazyload', 'data-original', 'data-lazy-src', 'src']) {
-    const value = image.getAttribute(name)?.trim();
-    if (value) lazyAttrs[name] = value;
-  }
-  const rawUrl = lazyAttrs['data-src']
-    || lazyAttrs['data-ks-lazyload']
-    || lazyAttrs['data-original']
-    || lazyAttrs['data-lazy-src']
-    || lazyAttrs.src
-    || '';
-  const normalizedUrl = normalizeImageUrl(rawUrl);
-  if (!normalizedUrl || !/alicdn\.com|taobaocdn\.com|tbcdn\.cn/i.test(normalizedUrl)) return null;
-  const flags: string[] = [];
-  if (/g\.alicdn\.com\/s\.gif/i.test(lazyAttrs.src || '')) flags.push('placeholderSrc');
-  if (/6000000002284-2-tps/i.test(normalizedUrl)) flags.push('platformPriceDescription');
-  if (image.naturalWidth <= 1 && image.naturalHeight <= 1) flags.push('notLoadedYet');
-  return {
-    url: rawUrl,
-    normalizedUrl,
-    currentSrc: image.complete && image.naturalWidth > 1 ? image.currentSrc : undefined,
-    role: 'detail',
-    source: 'detailDom',
-    sourceSelector,
-    width: image.width || undefined,
-    height: image.height || undefined,
-    naturalWidth: image.naturalWidth || undefined,
-    naturalHeight: image.naturalHeight || undefined,
-    lazyAttrs,
-    flags,
-  };
-}
-
 function readImageAssetsFrom(root: ParentNode): TaobaoProductImageAsset[] {
   const sourceSelector = selectorForRoot(root);
   return Array.from(root.querySelectorAll('img'))
-    .map(image => detailImageAsset(image, sourceSelector))
+    .map(image => readDetailImageAsset(image, sourceSelector))
     .filter((asset): asset is TaobaoProductImageAsset => Boolean(asset));
 }
 

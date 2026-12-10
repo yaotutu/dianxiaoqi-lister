@@ -57,26 +57,36 @@ function buildAuthHeaders(token: string, extra?: Record<string, string>): Record
   return headers;
 }
 
-/** 一个扩展调用只有一个请求键，短暂网络中断时沿用原键重试。 */
-async function postModelRequest(fetcher: typeof fetch, url: string, token: string, body: object, timeout: number) {
+const MODEL_RESPONSE_TIMEOUT_MS = 265_000;
+
+/** 重试沿用请求键。模型等待期间维持扩展后台的活动状态。 */
+async function postModelRequest(fetcher: typeof fetch, url: string, token: string, body: object, action: string) {
+  const signal = AbortSignal.timeout(MODEL_RESPONSE_TIMEOUT_MS);
   const request: RequestInit = {
     method: 'POST',
     headers: buildAuthHeaders(token, { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }),
     body: JSON.stringify(body),
     redirect: 'error',
-    signal: AbortSignal.timeout(timeout),
+    signal,
   };
+  const activity = setInterval(() => {
+    void globalThis.chrome?.runtime?.getPlatformInfo().catch(() => {});
+  }, 20_000);
   try {
-    return await fetcher(url, request);
-  } catch {
-    if (!request.signal?.aborted) {
-      try {
-        return await fetcher(url, request);
-      } catch {
-        // 保留同一请求键，网络最终失败按原有服务端离线提示处理。
-      }
+    try {
+      return await fetcher(url, request);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return await fetcher(url, request);
     }
-    throw new Error('无法连接店小七服务端，请确认服务已启动或检查设置页服务地址');
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) {
+      throw new Error(`${action}超时（等待店小七响应超过 ${MODEL_RESPONSE_TIMEOUT_MS / 1000} 秒）`);
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${action}请求失败：${reason || '连接中断'}`, { cause: error });
+  } finally {
+    clearInterval(activity);
   }
 }
 
@@ -205,7 +215,7 @@ export async function resolveWishopCategoryDetail(
   const response = await postModelRequest(fetcher, `${baseUrl}/v1/wx/category/resolve`, token, {
     title, sourceCategory, sourceCategoryId, description,
     ...(options?.forceRefresh ? { forceRefresh: true } : {}),
-  }, 25_000);
+  }, '微信小店类目匹配');
 
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok) {
@@ -266,7 +276,7 @@ export async function resolveWishopAttributes(
   const response = await postModelRequest(fetcher, `${baseUrl}/v1/wx/category/attributes`, token, {
     ...input,
     ...(options?.forceRefresh ? { forceRefresh: true } : {}),
-  }, 95_000);
+  }, '商品必填属性补齐');
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {

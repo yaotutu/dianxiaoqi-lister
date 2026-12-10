@@ -48,7 +48,7 @@ export const requestWishop: typeof fetch = async (input, init) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enc: toBase64Url(sender.enc), data: toBase64Url(ciphertext) }),
   });
-  if (!wire.ok) throw new Error('云服务加密连接失败');
+  if (!wire.ok) throw new Error(`云服务加密入口返回 HTTP ${wire.status}`);
   const result = await wire.json() as { iv: string; data: string };
   const responseKey = await crypto.subtle.importKey('raw', await sender.export(replyLabel, 32), 'AES-GCM', false, ['decrypt']);
   const decrypted = await crypto.subtle.decrypt(

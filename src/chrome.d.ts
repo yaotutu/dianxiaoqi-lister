@@ -13,6 +13,7 @@ declare namespace chrome {
     const id: string;
     function getURL(path: string): string;
     function getManifest(): Manifest;
+    function getPlatformInfo(): Promise<{ os: string; arch: string; nacl_arch: string }>;
     function sendMessage(message: unknown): Promise<unknown>;
 
     namespace onMessage {

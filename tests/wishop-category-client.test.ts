@@ -204,3 +204,15 @@ test('settings persist only verified credentials and retain the previous pair on
   await updateAppSettings({ wishopServer: { baseUrl, userId: '', token: '' } });
   assert.deepEqual((await getAppSettings()).wishopServer, { baseUrl, userId: '', token: '' });
 });
+
+test('category matching preserves timeout and network failure causes', async () => {
+  const product = sampleProductCopyRecord({ title: '测试商品' });
+  await assert.rejects(() => resolveWishopCategory(product, {
+    getSettings: mockSettings(),
+    fetch: async () => { throw new DOMException('Timed out', 'TimeoutError'); },
+  }), /微信小店类目匹配超时.*265 秒/);
+  await assert.rejects(() => resolveWishopCategory(product, {
+    getSettings: mockSettings(),
+    fetch: async () => { throw new Error('云服务加密入口返回 HTTP 502'); },
+  }), /微信小店类目匹配请求失败.*HTTP 502/);
+});

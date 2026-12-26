@@ -1,3 +1,5 @@
+import type { ProductPublishingPageQuery } from '../shared/types';
+
 /** 集中声明工作台使用的 TanStack Query key。 */
 export const queryKeys = {
   draftBox: {
@@ -22,7 +24,9 @@ export const queryKeys = {
     list: ['productCopy', 'list'] as const,
     summaries: ['productCopy', 'summaries'] as const,
     draftParameterOptions: (accountId: string) => ['productCopy', 'draftParameterOptions', accountId] as const,
-    publishingRecords: (accountId: string, copyId?: string) => ['productCopy', 'publishingRecords', accountId, copyId] as const,
+    publishingRecords: (query: ProductPublishingPageQuery) => ['productCopy', 'publishingRecords', 'page', query] as const,
+    publishingRecord: (id?: string) => ['productCopy', 'publishingRecords', 'detail', id] as const,
+    publishingProducts: (accountId?: string) => ['productCopy', 'publishingRecords', 'products', accountId] as const,
     createdProductsForCopy: (copyId: string) => ['productCopy', 'createdProductsForCopy', copyId] as const,
     createdProducts: (accountId: string) => ['productCopy', 'createdProducts', accountId] as const,
     createdProduct: (accountId: string, copyId: string) => ['productCopy', 'createdProduct', accountId, copyId] as const,

@@ -2,12 +2,17 @@ import type {
   ProductCopyCreatedProductRecord,
   ProductCopyPublication,
   ProductPublishingAttempt,
+  ProductPublishingPageQuery,
+  ProductPublishingPageResult,
+  ProductPublishingProduct,
   ProductPublishingRecord,
+  ProductPublishingSummary,
   ProductPublishingTemplate,
   WxCategoryConversionRecord,
 } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
-import { listCreatedProductsForCopy, listProductCopyCreatedProducts } from '../store/product-copy-created-product-repository.ts';
+import type { Table } from 'dexie';
+import { getProductCopyCreatedProduct } from '../store/product-copy-created-product-repository.ts';
 import { getProductCopyRecord } from '../store/product-copy-record-repository.ts';
 
 const activeAttempts = new Set<string>();
@@ -99,27 +104,100 @@ function legacyAttempt(draft: ProductCopyCreatedProductRecord): ProductPublishin
   };
 }
 
-export async function listPublishingRecords(accountId: string, copyId?: string): Promise<ProductPublishingRecord[]> {
-  const table = extensionDb.productPublishingAttempts;
-  const [attempts, drafts] = await Promise.all([
-    copyId ? table.where('copyId').equals(copyId).toArray()
-      : accountId ? table.where('accountId').equals(accountId).toArray() : table.toArray(),
-    copyId ? listCreatedProductsForCopy(copyId)
-      : accountId ? listProductCopyCreatedProducts(accountId) : extensionDb.productCopyCreatedProducts.toArray(),
-  ]);
-  const key = (row: Identity & { productId?: string }) => JSON.stringify([row.accountId, row.copyId, row.productId]);
-  const draftsByKey = new Map(drafts.map(draft => [key(draft), draft]));
-  const recorded = new Set(attempts.filter(row => row.status === 'created' || row.status === 'deleted').map(key));
-  const records: ProductPublishingRecord[] = attempts.map(row => ({
-    ...row,
-    sourceUrl: row.sourceUrl || draftsByKey.get(key(row))?.sourceUrl,
-    status: row.status === 'running' && !activeAttempts.has(row.id) ? 'interrupted' : row.status,
-    draft: row.status === 'created' ? draftsByKey.get(key(row)) : undefined,
-  }));
-  for (const draft of drafts) {
-    if (!recorded.has(key(draft))) records.push({ ...legacyAttempt(draft), draft });
+const PAGE_SIZE = 12;
+const draftKey = ({ accountId, copyId, productId }: Identity & { productId?: string }) =>
+  JSON.stringify([accountId, copyId, productId]);
+const currentStatus = (row: ProductPublishingAttempt) =>
+  row.status === 'running' && !activeAttempts.has(row.id) ? 'interrupted' : row.status;
+const coversLegacyDraft = (row: ProductPublishingAttempt) => row.status === 'created' || row.status === 'deleted';
+
+function summarize(row: ProductPublishingAttempt, draft?: ProductCopyCreatedProductRecord): ProductPublishingSummary {
+  const { id, accountId, copyId, title, productId, createdAt, updatedAt } = row;
+  const publication = draft?.publication ?? row.events.findLast(event => event.publication)?.publication;
+  const message = row.error || row.events.at(-1)?.message;
+  return {
+    id, accountId, copyId, title: title.slice(0, 512), productId, createdAt, updatedAt,
+    status: currentStatus(row), publicationState: publication?.state,
+    latestMessage: message && (message.length > 512 ? `${message.slice(0, 512)}…` : message),
+  };
+}
+
+/** 逐条读取 IndexedDB，只在内存中保留用于分页和筛选的摘要。 */
+async function readPublishingSummaries(accountId?: string, copyId?: string): Promise<ProductPublishingSummary[]> {
+  const attempts = extensionDb.productPublishingAttempts;
+  const drafts = extensionDb.productCopyCreatedProducts;
+  const collection = <T extends Identity>(table: Table<T, string>) =>
+    copyId ? table.where('copyId').equals(copyId).filter(row => !accountId || row.accountId === accountId)
+      : accountId ? table.where('accountId').equals(accountId) : table.toCollection();
+
+  return extensionDb.transaction('r', attempts, drafts, async () => {
+    const legacy = new Map<string, ProductPublishingSummary>();
+    await collection(drafts).each(draft => {
+      legacy.set(draftKey(draft), summarize(legacyAttempt(draft), draft));
+    });
+    const records: ProductPublishingSummary[] = [];
+    const recorded = new Set<string>();
+    await collection(attempts).each(row => {
+      const key = draftKey(row);
+      if (coversLegacyDraft(row)) recorded.add(key);
+      const summary = summarize(row);
+      if (row.status === 'created') summary.publicationState = legacy.get(key)?.publicationState ?? summary.publicationState;
+      records.push(summary);
+    });
+    for (const [key, row] of legacy) {
+      if (!recorded.has(key)) records.push(row);
+    }
+    return records.sort((left, right) =>
+      right.updatedAt - left.updatedAt || right.createdAt - left.createdAt || left.id.localeCompare(right.id));
+  });
+}
+
+export async function listPublishingRecords(query: ProductPublishingPageQuery): Promise<ProductPublishingPageResult> {
+  const records = await readPublishingSummaries(query.accountId, query.copyId);
+  const matching = query.status ? records.filter(row => row.status === query.status) : records;
+  const requested = Number.isSafeInteger(query.page) ? query.page : 1;
+  const page = Math.min(Math.max(1, requested), Math.max(1, Math.ceil(matching.length / PAGE_SIZE)));
+  const offset = (page - 1) * PAGE_SIZE;
+  return { items: matching.slice(offset, offset + PAGE_SIZE), total: matching.length, page, pageSize: PAGE_SIZE,
+    hasRunning: matching.some(row => row.status === 'running') };
+}
+
+/** 商品下拉框与商品库的店铺标记共用去重结果。 */
+export async function listPublishingProducts(accountId?: string): Promise<ProductPublishingProduct[]> {
+  const products = new Map<string, ProductPublishingProduct>();
+  for (const { copyId, title, accountId: shopId, status } of await readPublishingSummaries(accountId)) {
+    let product = products.get(copyId);
+    if (!product) {
+      product = { copyId, title, draftAccountIds: [] };
+      products.set(copyId, product);
+    }
+    if ((status === 'created' || status === 'existing') && !product.draftAccountIds.includes(shopId)) {
+      product.draftAccountIds.push(shopId);
+    }
   }
-  return records.filter(row => !accountId || row.accountId === accountId).sort((left, right) => right.updatedAt - left.updatedAt || right.createdAt - left.createdAt);
+  return [...products.values()];
+}
+
+/** 只读取打开的详情，兼容没有上架尝试记录的旧版草稿。 */
+export async function getPublishingRecord(id: string): Promise<ProductPublishingRecord | null> {
+  const attempts = extensionDb.productPublishingAttempts;
+  const drafts = extensionDb.productCopyCreatedProducts;
+  return extensionDb.transaction('r', attempts, drafts, async () => {
+    const row = await attempts.get(id);
+    if (row) {
+      const draft = await getProductCopyCreatedProduct(row.accountId, row.copyId);
+      const matching = draft?.productId === row.productId ? draft : null;
+      return { ...row, status: currentStatus(row), sourceUrl: row.sourceUrl || matching?.sourceUrl,
+        draft: row.status === 'created' ? matching ?? undefined : undefined };
+    }
+    const end = id.lastIndexOf(':');
+    if (!id.startsWith('legacy:') || end <= 'legacy:'.length) return null;
+    const draft = await drafts.get(id.slice('legacy:'.length, end));
+    if (!draft || draft.productId !== id.slice(end + 1)) return null;
+    const recorded = await attempts.where('productId').equals(draft.productId)
+      .filter(attempt => draftKey(attempt) === draftKey(draft) && coversLegacyDraft(attempt)).first();
+    return recorded ? null : { ...legacyAttempt(draft), draft };
+  });
 }
 
 /** 保留提审、查询及删除的历史，旧草稿首次操作时补一条历史底稿。 */

@@ -625,6 +625,41 @@ export interface ProductPublishingRecord extends ProductPublishingAttempt {
   draft?: ProductCopyCreatedProductRecord;
 }
 
+/** 列表只跨 IPC 传输当前页所需字段。 */
+export interface ProductPublishingSummary {
+  id: string;
+  accountId: string;
+  copyId: string;
+  title: string;
+  productId?: string;
+  status: ProductPublishingStatus;
+  publicationState?: ProductCopyPublication['state'];
+  latestMessage?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProductPublishingPageQuery {
+  page: number;
+  accountId?: string;
+  copyId?: string;
+  status?: ProductPublishingStatus;
+}
+
+export interface ProductPublishingPageResult {
+  items: ProductPublishingSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasRunning: boolean;
+}
+
+export interface ProductPublishingProduct {
+  copyId: string;
+  title: string;
+  draftAccountIds: string[];
+}
+
 export interface ProductCopyBatchItem {
   key: string;
   url: string;

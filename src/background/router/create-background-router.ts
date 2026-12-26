@@ -60,6 +60,8 @@ const FEATURE_CHANNELS = {
   'productCopy:listCreatedProductsForCopy': null,
   'productCopy:listCreatedProducts': null,
   'productCopy:listPublishingRecords': null,
+  'productCopy:getPublishingRecord': null,
+  'productCopy:listPublishingProducts': null,
   'productCopy:savePublishingTemplate': null,
   'productCopy:bindPublishingFreightTemplate': null,
   'productCopy:listPublishingFreightTemplates': null,

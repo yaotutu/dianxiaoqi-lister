@@ -14,6 +14,7 @@ import type {
   ProductCopySummary,
   ProductCopyStoreUploadProgress,
   ProductPublishingTemplate,
+  ProductPublishingPageQuery,
   ProductCopyPublication,
   ProductCopyPublicationAction,
   Config,
@@ -171,8 +172,9 @@ export const extensionApi = {
       invoke('productCopy:savePublishingTemplate', accountId, template),
     listPublishingFreightTemplates: (accountId: string) =>
       invoke('productCopy:listPublishingFreightTemplates', accountId),
-    listPublishingRecords: (accountId: string, copyId?: string) =>
-      invoke('productCopy:listPublishingRecords', accountId, copyId),
+    listPublishingRecords: (query: ProductPublishingPageQuery) => invoke('productCopy:listPublishingRecords', query),
+    getPublishingRecord: (id: string) => invoke('productCopy:getPublishingRecord', id),
+    listPublishingProducts: (accountId?: string) => invoke('productCopy:listPublishingProducts', accountId),
     onPublishingRecordsChanged: (callback: () => void) =>
       onRuntimeEvent('productCopy:publishingRecordsChanged', callback),
     uploadToStore: (

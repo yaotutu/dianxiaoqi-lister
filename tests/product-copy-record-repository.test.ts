@@ -185,46 +185,78 @@ test('flags source category gaps on save and when reading previously collected p
 });
 
 test('records publishing attempts before completion and keeps failures alongside prior drafts', async () => {
-  const { runDraftPublishingAttempt, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
+  const { getPublishingRecord, runDraftPublishingAttempt, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
   await resetDb();
   const record = await saveProductCopyRecord(sampleListing());
   const input = { accountId: 'shop-1', copyId: record.id };
   await assert.rejects(runDraftPublishingAttempt(input, async progress => {
     progress('正在匹配微信类目');
-    assert.equal((await listPublishingRecords(input.accountId))[0].status, 'running');
+    assert.equal((await listPublishingRecords({ page: 1, accountId: input.accountId })).items[0].status, 'running');
     throw new Error('模型请求超时');
   }), /模型请求超时/);
   await runDraftPublishingAttempt(input, async (_progress, captureTemplate) => {
     captureTemplate({ priceMultiplier: 1.5, expressTemplateId: '88' });
     return { productId: '12345' };
   });
-  const records = await listPublishingRecords(input.accountId);
+  const { items: records } = await listPublishingRecords({ page: 1, accountId: input.accountId });
   assert.deepEqual(new Set(records.map(row => row.status)), new Set(['failed', 'created']));
-  assert.ok(records.find(row => row.status === 'failed')?.events.some(event => event.message === '正在匹配微信类目'));
-  assert.equal(records.find(row => row.status === 'created')?.productId, '12345');
-  assert.equal(records.find(row => row.status === 'created')?.sourceUrl, record.sourceUrl);
-  assert.deepEqual(records.find(row => row.status === 'created')?.template, { priceMultiplier: 1.5, expressTemplateId: '88' });
+  const failed = await getPublishingRecord(records.find(row => row.status === 'failed')!.id);
+  const created = await getPublishingRecord(records.find(row => row.status === 'created')!.id);
+  assert.ok(failed?.events.some(event => event.message === '正在匹配微信类目'));
+  assert.equal(created?.productId, '12345');
+  assert.equal(created?.sourceUrl, record.sourceUrl);
+  assert.deepEqual(created?.template, { priceMultiplier: 1.5, expressTemplateId: '88' });
 });
 
 test('continues a legacy draft timeline through publication and deletion', async () => {
-  const { listPublishingRecords, recordPublishingChange } = await import('../src/background/services/product-copy-publishing-records.ts');
+  const { getPublishingRecord, listPublishingRecords, recordPublishingChange } = await import('../src/background/services/product-copy-publishing-records.ts');
   await resetDb();
   const source = sampleListing();
   const draft = await saveProductCopyCreatedProduct({
     accountId: 'shop-1', copyId: source.id, productId: '12345', listing: 0, uploadedImageCount: 3,
   }, source);
+  const query = { page: 1, accountId: 'shop-1', copyId: source.id };
+  const [legacy] = (await listPublishingRecords(query)).items;
+  assert.equal((await getPublishingRecord(legacy.id))?.draft?.productId, draft.productId);
   const publication = { state: 'reviewing', status: 0, editStatus: 2 } as const;
   await recordPublishingChange(draft, '提交审核完成', { publication });
-  const [active] = await listPublishingRecords('shop-1', source.id);
-  assert.equal(active.draft?.productId, draft.productId);
-  assert.equal(active.events.at(-1)?.publication?.state, 'reviewing');
+  const active = await listPublishingRecords(query);
+  assert.equal(active.total, 1);
+  assert.equal(active.items[0].publicationState, 'reviewing');
+  assert.equal((await getPublishingRecord(active.items[0].id))?.draft?.productId, draft.productId);
   await removeProductCopyCreatedProduct(draft.accountId, draft.copyId);
   await recordPublishingChange(draft, '已删除草稿', { deleted: true });
-  const [deleted] = await listPublishingRecords('shop-1', source.id);
-  assert.equal(deleted.status, 'deleted');
-  assert.equal(deleted.draft, undefined);
-  assert.equal(deleted.sourceUrl, source.sourceUrl);
-  assert.equal(deleted.events.length, 3);
+  const [row] = (await listPublishingRecords(query)).items;
+  const deleted = await getPublishingRecord(row.id);
+  assert.equal(deleted?.status, 'deleted');
+  assert.equal(deleted?.draft, undefined);
+  assert.equal(deleted?.sourceUrl, source.sourceUrl);
+  assert.equal(deleted?.events.length, 3);
+});
+
+test('paginates publishing records before IPC even when the full history exceeds 64 MiB', async () => {
+  const { getPublishingRecord, listPublishingProducts, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
+  await resetDb();
+  const message = 'x'.repeat(5 * 1024 * 1024);
+  const attempts = Array.from({ length: 14 }, (_, index) => ({
+    id: String(index), accountId: 'shop-1', copyId: 'taobao:111', title: '商品',
+    status: index === 13 ? 'existing' as const : 'failed' as const,
+    createdAt: index, updatedAt: index, events: [{ timestamp: index, message }],
+  }));
+  assert.ok(attempts.length * message.length > 64 * 1024 * 1024);
+  await extensionDb.productPublishingAttempts.bulkAdd(attempts);
+
+  const first = await listPublishingRecords({ page: 1 });
+  const second = await listPublishingRecords({ page: 2, accountId: 'shop-1', copyId: 'taobao:111', status: 'failed' });
+  assert.equal(first.total, 14);
+  assert.equal(first.items.length, 12);
+  assert.equal(first.items[0].id, '13');
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) < 16 * 1024);
+  assert.equal(second.total, 13);
+  assert.deepEqual(second.items.map(row => row.id), ['0']);
+  assert.equal((await listPublishingRecords({ page: 1, accountId: 'shop-2' })).total, 0);
+  assert.deepEqual(await listPublishingProducts(), [{ copyId: 'taobao:111', title: '商品', draftAccountIds: ['shop-1'] }]);
+  assert.equal((await getPublishingRecord('13'))?.events[0].message.length, message.length);
 });
 
 test('updates only the two template fields for the selected shop', async () => {

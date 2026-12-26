@@ -4,7 +4,7 @@ import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
 import { editLocalProduct, getLocalProductVersions } from '../store/product-copy-record-repository.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
 import { checkCloudProductAccess, editCloudProduct, getCloudProductVersions, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
-import { listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
+import { getPublishingRecord, listPublishingProducts, listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
 import { readProductCopyBatch, updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
 import { getProductCopyCategoryReuse } from '../services/product-copy-reuse-service.ts';
@@ -14,6 +14,7 @@ import type {
   ProductCopyDefaultSettingsPatch,
   ProductCopyStoreUploadProgress,
   ProductPublishingTemplate,
+  ProductPublishingPageQuery,
   CreateWxDraftBoxProductInput,
   CreateWxDraftBoxProductPrepareInput,
   CreateWxProductDraftSuggestionInput,
@@ -122,8 +123,17 @@ export function createProductCopyRuntimeHandlers(
       if (typeof accountId !== 'string') throw new Error('请选择目标店铺');
       return saveProductPublishingTemplate(accountId, { priceMultiplier: (template as ProductPublishingTemplate)?.priceMultiplier });
     },
-    async 'productCopy:listPublishingRecords'([accountId, copyId]) {
-      return listPublishingRecords(typeof accountId === 'string' ? accountId : '', typeof copyId === 'string' ? copyId : undefined);
+    async 'productCopy:listPublishingRecords'([input]) {
+      if (!input || typeof input !== 'object') throw new Error('上架记录分页参数无效');
+      const { page, accountId, copyId, status } = input as ProductPublishingPageQuery;
+      return listPublishingRecords({ page, status, accountId: typeof accountId === 'string' ? accountId : undefined,
+        copyId: typeof copyId === 'string' ? copyId : undefined });
+    },
+    async 'productCopy:getPublishingRecord'([id]) {
+      return typeof id === 'string' ? getPublishingRecord(id) : null;
+    },
+    async 'productCopy:listPublishingProducts'([accountId]) {
+      return listPublishingProducts(typeof accountId === 'string' ? accountId : undefined);
     },
     async 'productCopy:publication'([accountId, copyId, productId, action]) {
       if (typeof accountId !== 'string' || !accountId || typeof copyId !== 'string' || !copyId || typeof productId !== 'string' || !/^\d+$/u.test(productId)) {

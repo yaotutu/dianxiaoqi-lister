@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Collapse, Descriptions, Drawer, Select, Space, Table, Tag, Timeline, Typography } from 'antd';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Collapse, Descriptions, Drawer, Select, Space, Spin, Table, Tag, Timeline, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
-import type { Account, ProductPublishingRecord, ProductPublishingStatus } from '../../shared/types';
+import type { Account, ProductPublishingStatus, ProductPublishingSummary } from '../../shared/types';
 import ManualPublication, { publicationLabels } from '../product-copy/ManualPublication';
 
 interface Props {
@@ -19,10 +19,6 @@ const attemptLabels: Record<ProductPublishingStatus, string> = {
   deleted: '草稿已删除',
 };
 
-function currentPublication(row: ProductPublishingRecord) {
-  return row.draft?.publication ?? row.events.findLast(event => event.publication)?.publication;
-}
-
 /** 上架记录页：专心展示各店铺上传流水、类目转换明细以及草稿提审/查审/删除操作。 */
 export default function ProductPublishingPage({ accounts }: Props) {
   const client = useQueryClient();
@@ -30,31 +26,44 @@ export default function ProductPublishingPage({ accounts }: Props) {
   const [storeFilter, setStoreFilter] = useState<string>();
   const [statusFilter, setStatusFilter] = useState<ProductPublishingStatus>();
   const [selected, setSelected] = useState<string>();
+  const [page, setPage] = useState(1);
 
   // 上架记录只需要商品 ID 和标题，避免把完整采集快照通过扩展 IPC 传到页面。
   const library = useQuery({ queryKey: queryKeys.productCopy.summaries, queryFn: extensionApi.productCopy.listSummaries });
-  const recordKey = queryKeys.productCopy.publishingRecords(storeFilter ?? '', filter);
+  const products = useQuery({
+    queryKey: queryKeys.productCopy.publishingProducts(storeFilter),
+    queryFn: () => extensionApi.productCopy.listPublishingProducts(storeFilter),
+  });
+  const query = { page, accountId: storeFilter, copyId: filter, status: statusFilter };
   const records = useQuery({
-    queryKey: recordKey,
-    queryFn: () => extensionApi.productCopy.listPublishingRecords(storeFilter ?? '', filter),
-    refetchInterval: query => (query.state.data?.some(item => item.status === 'running') ? 2500 : false),
+    queryKey: queryKeys.productCopy.publishingRecords(query),
+    queryFn: () => extensionApi.productCopy.listPublishingRecords(query),
+    placeholderData: keepPreviousData,
+    refetchInterval: query => query.state.data?.hasRunning ? 2500 : false,
+  });
+  const detail = useQuery({
+    queryKey: queryKeys.productCopy.publishingRecord(selected),
+    queryFn: () => extensionApi.productCopy.getPublishingRecord(selected!),
+    enabled: selected !== undefined,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: query => query.state.data?.status === 'running' ? 2500 : false,
   });
 
   useEffect(() => extensionApi.productCopy.onPublishingRecordsChanged(() => {
     void client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
   }), [client]);
 
-  const visibleRecords = (records.data ?? []).filter(item => !statusFilter || item.status === statusFilter);
-  const record = visibleRecords.find(item => item.id === selected) ?? records.data?.find(item => item.id === selected);
+  const record = detail.data;
   const productOptions = (library.data ?? []).map(item => ({ value: item.id, label: `${item.title}（${item.id}）` }));
   const recordOptions = Array.from(new Map([
     ...productOptions.map(option => [option.value, option] as const),
-    ...(records.data ?? []).map(item => [item.copyId, {
+    ...(products.data ?? []).map(item => [item.copyId, {
       value: item.copyId, label: `${item.title}（${item.copyId}）`,
     }] as const),
   ]).values());
   const shopNames = new Map(accounts.map(account => [account.id, account.name]));
-  const error = library.error ?? records.error;
+  const error = records.error ?? products.error ?? library.error;
 
   return (
     <div className="workspace-page">
@@ -73,7 +82,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
               value: key,
               label: attemptLabels[key],
             }))}
-            onChange={setStatusFilter}
+            onChange={value => { setStatusFilter(value); setPage(1); }}
           />
           <Select
             aria-label="按店铺筛选"
@@ -82,7 +91,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
             value={storeFilter}
             style={{ width: 160 }}
             options={accounts.map(store => ({ value: store.id, label: store.name }))}
-            onChange={setStoreFilter}
+            onChange={value => { setStoreFilter(value); setPage(1); }}
           />
           <Select
             aria-label="按本地商品筛选上架记录"
@@ -92,17 +101,23 @@ export default function ProductPublishingPage({ accounts }: Props) {
             style={{ width: 220 }}
             options={recordOptions}
             showSearch={{ optionFilterProp: 'label' }}
-            onChange={setFilter}
+            onChange={value => { setFilter(value); setPage(1); }}
           />
         </Space>
-        <Table<ProductPublishingRecord>
+        <Table<ProductPublishingSummary>
           rowKey="id"
           size="small"
           tableLayout="auto"
           scroll={{ x: 1330 }}
-          loading={records.isPending}
-          dataSource={visibleRecords}
-          pagination={{ pageSize: 12 }}
+          loading={records.isPending || records.isPlaceholderData}
+          dataSource={records.isPlaceholderData ? [] : records.data?.items}
+          pagination={{
+            current: records.isPlaceholderData ? page : records.data?.page ?? page,
+            pageSize: records.data?.pageSize ?? 12,
+            total: records.data?.total ?? 0,
+            showSizeChanger: false,
+            onChange: setPage,
+          }}
           columns={[
             {
               title: '商品',
@@ -121,7 +136,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
               title: '状态',
               width: 118,
               render: (_, item) => {
-                const state = item.status === 'created' ? currentPublication(item)?.state : undefined;
+                const state = item.status === 'created' ? item.publicationState : undefined;
                 return <Tag color={item.status === 'failed' || state === 'rejected' ? 'error'
                   : item.status === 'running' ? 'processing' : state === 'online' ? 'success' : undefined}>
                   {state ? publicationLabels[state] : attemptLabels[item.status]}
@@ -132,7 +147,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
               title: '当前步骤 / 结果',
               width: 270,
               ellipsis: true,
-              render: (_, item) => item.error || item.events.at(-1)?.message || '—',
+              render: (_, item) => item.latestMessage || '—',
             },
             { title: '操作时间', width: 165, ellipsis: true, render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
             {
@@ -145,7 +160,10 @@ export default function ProductPublishingPage({ accounts }: Props) {
         />
       </Card>
 
-      <Drawer title="上架记录详情" width="min(540px, 100vw)" open={Boolean(record)} onClose={() => setSelected(undefined)}>
+      <Drawer title="上架记录详情" width="min(540px, 100vw)" open={selected !== undefined} onClose={() => setSelected(undefined)}>
+        {selected && detail.isPending && <Spin />}
+        {detail.error && <Alert type="error" title={detail.error.message} />}
+        {detail.data === null && <Alert type="info" title="该上架记录已不存在" />}
         {record && <Space vertical style={{ width: '100%' }}>
           <span>{shopNames.get(record.accountId) ?? record.accountId} · {record.title}</span>
           <Typography.Text type="secondary" copyable={{ text: record.copyId }}>来源商品 ID {record.copyId}</Typography.Text>

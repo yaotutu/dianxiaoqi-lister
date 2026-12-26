@@ -79,9 +79,10 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
     onError: error => message.error(error.message),
   });
 
-  const publishingRecords = useQuery({
-    queryKey: queryKeys.productCopy.publishingRecords(''),
-    queryFn: () => extensionApi.productCopy.listPublishingRecords(''),
+  // 商品库只需要每件商品已经上架过的店铺，用去重结果生成标记。
+  const publishingProducts = useQuery({
+    queryKey: queryKeys.productCopy.publishingProducts(),
+    queryFn: () => extensionApi.productCopy.listPublishingProducts(),
   });
 
   const removeMutation = useMutation({
@@ -102,18 +103,11 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   /** 统计每个商品当前已有有效草稿（含刚创建或历史存在、未删除）的店铺名称。 */
   const createdStoresByCopyId = useMemo(() => {
     const map = new Map<string, Set<string>>();
-    for (const record of publishingRecords.data ?? []) {
-      if (record.status === 'created' || record.status === 'existing' || record.draft) {
-        let set = map.get(record.copyId);
-        if (!set) {
-          set = new Set<string>();
-          map.set(record.copyId, set);
-        }
-        set.add(storeNameById.get(record.accountId) ?? record.accountId);
-      }
+    for (const product of publishingProducts.data ?? []) {
+      map.set(product.copyId, new Set(product.draftAccountIds.map(id => storeNameById.get(id) ?? id)));
     }
     return map;
-  }, [publishingRecords.data, storeNameById]);
+  }, [publishingProducts.data, storeNameById]);
 
   const search = keyword.trim().toLowerCase();
   const currentQuery = cloud ? cloudProducts : products;

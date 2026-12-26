@@ -23,6 +23,9 @@ import type {
   ProductCopyRecord,
   ProductCopySummary,
   ProductPublishingRecord,
+  ProductPublishingPageQuery,
+  ProductPublishingPageResult,
+  ProductPublishingProduct,
   ProductPublishingTemplate,
   ProductCopyFreightTemplateOption,
   ProductCopyStoreUploadResult,
@@ -103,7 +106,9 @@ export interface RuntimeChannels {
   'productCopy:bindPublishingFreightTemplate': { args: [accountId: string, templateId: string]; result: ProductCopyDefaultSettings };
   'productCopy:savePublishingTemplate': { args: [accountId: string, template: ProductPublishingTemplate]; result: ProductCopyDefaultSettings };
   'productCopy:listPublishingFreightTemplates': { args: [accountId: string]; result: ProductCopyFreightTemplateOption[] };
-  'productCopy:listPublishingRecords': { args: [accountId: string, copyId?: string]; result: ProductPublishingRecord[] };
+  'productCopy:listPublishingRecords': { args: [query: ProductPublishingPageQuery]; result: ProductPublishingPageResult };
+  'productCopy:getPublishingRecord': { args: [id: string]; result: ProductPublishingRecord | null };
+  'productCopy:listPublishingProducts': { args: [accountId?: string]; result: ProductPublishingProduct[] };
   'productCopy:listCreatedProducts': { args: [accountId: string]; result: ProductCopyCreatedProductRecord[] },
   'productCopy:getCreatedProduct': { args: [accountId: string, copyId: string]; result: ProductCopyCreatedProductRecord | null };
   'productCopy:getDefaultSettings': { args: [accountId: string]; result: ProductCopyDefaultSettings };

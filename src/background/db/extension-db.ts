@@ -5,6 +5,7 @@ import type { ListingSourceSyncRecord } from '../../shared/listing-source';
 import type { ProductCatalogSubmission } from '../../shared/product-catalog';
 import type { ProductAuditRun } from '../../shared/product-audit';
 import Dexie, { type Table } from 'dexie';
+import { upgradePublishingIndex, type PublishingIndex } from './publishing-index.ts';
 import type { NotificationPreference } from '../../shared/notification';
 import type { AppSettings } from '../../shared/settings';
 import type {
@@ -108,6 +109,7 @@ export class ExtensionDb extends Dexie {
   productLibraryRecords!: Table<{ id: string; updatedAt: number; original: ProductCopyRecord; edited?: ProductCopyRecord }, string>;
   productCopyCreatedProducts!: Table<ProductCopyCreatedProductRecord, string>;
   productPublishingAttempts!: Table<ProductPublishingAttempt, string>;
+  productPublishingSummaries!: PublishingIndex;
   productCopyDefaultSettings!: Table<ProductCopyDefaultSettings, string>;
   wxCategoryProductRules!: Table<WxCategoryProductRuleCacheItem, string>;
 
@@ -148,6 +150,9 @@ export class ExtensionDb extends Dexie {
     this.version(7).stores({ diagnosticLogs: '++id, timestamp' });
     this.version(8).stores({ productCopyRecords: null, productLibraryRecords: 'id, updatedAt' });
     this.version(9).stores({ collectionEvidence: 'id, collectedAt' });
+    this.version(10).stores({
+      productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId]',
+    }).upgrade(upgradePublishingIndex);
   }
 }
 

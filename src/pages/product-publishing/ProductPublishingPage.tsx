@@ -27,12 +27,15 @@ export default function ProductPublishingPage({ accounts }: Props) {
   const [statusFilter, setStatusFilter] = useState<ProductPublishingStatus>();
   const [selected, setSelected] = useState<string>();
   const [page, setPage] = useState(1);
+  const [loadProductOptions, setLoadProductOptions] = useState(false);
 
-  // 上架记录只需要商品 ID 和标题，避免把完整采集快照通过扩展 IPC 传到页面。
-  const library = useQuery({ queryKey: queryKeys.productCopy.summaries, queryFn: extensionApi.productCopy.listSummaries });
+  // 只有打开商品筛选时才读取下拉框选项，首屏直接查询当前页。
+  const library = useQuery({ queryKey: queryKeys.productCopy.summaries, queryFn: extensionApi.productCopy.listSummaries,
+    enabled: loadProductOptions });
   const products = useQuery({
     queryKey: queryKeys.productCopy.publishingProducts(storeFilter),
     queryFn: () => extensionApi.productCopy.listPublishingProducts(storeFilter),
+    enabled: loadProductOptions,
   });
   const query = { page, accountId: storeFilter, copyId: filter, status: statusFilter };
   const records = useQuery({
@@ -100,6 +103,8 @@ export default function ProductPublishingPage({ accounts }: Props) {
             value={filter}
             style={{ width: 220 }}
             options={recordOptions}
+            loading={library.isFetching || products.isFetching}
+            onOpenChange={open => { if (open) setLoadProductOptions(true); }}
             showSearch={{ optionFilterProp: 'label' }}
             onChange={value => { setFilter(value); setPage(1); }}
           />

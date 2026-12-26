@@ -1,5 +1,6 @@
 import type { ProductCopyCreatedProductRecord, ProductCopyPublication, ProductCopyRecord, WxProductDraftCreationResult } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
+import { indexPublishingDraft } from '../db/publishing-index.ts';
 
 function createdProductId(accountId: string, copyId: string): string {
   return `${accountId}:${copyId}`;
@@ -36,7 +37,14 @@ export async function saveProductCopyCreatedProduct(
     createdAt: now,
     updatedAt: now,
   };
-  await extensionDb.productCopyCreatedProducts.put(record);
+  const table = extensionDb.productCopyCreatedProducts;
+  const index = extensionDb.productPublishingSummaries;
+  await extensionDb.transaction('rw', table, index, async () => {
+    const previous = await table.get(record.id);
+    if (previous && previous.productId !== record.productId) await indexPublishingDraft(index, previous, false);
+    await table.put(record);
+    await indexPublishingDraft(index, record, true);
+  });
   return record;
 }
 
@@ -49,14 +57,14 @@ export async function getProductCopyCreatedProduct(
 
 export async function removeProductCopyCreatedProduct(accountId: string, copyId: string, productId?: string): Promise<void> {
   const table = extensionDb.productCopyCreatedProducts;
+  const index = extensionDb.productPublishingSummaries;
   const id = createdProductId(accountId, copyId);
-  if (productId === undefined) {
-    await table.delete(id);
-    return;
-  }
   // 删除微信草稿期间允许同一来源重新上货，因此只清理被删的微信商品映射。
-  await extensionDb.transaction('rw', table, async () => {
-    if ((await table.get(id))?.productId === productId) await table.delete(id);
+  await extensionDb.transaction('rw', table, index, async () => {
+    const record = await table.get(id);
+    if (!record || (productId !== undefined && record.productId !== productId)) return;
+    await table.delete(id);
+    await indexPublishingDraft(index, record, false);
   });
 }
 
@@ -77,9 +85,13 @@ export async function saveProductCopyPublication(
   accountId: string, copyId: string, productId: string, publication: ProductCopyPublication,
 ): Promise<void> {
   const table = extensionDb.productCopyCreatedProducts;
-  await extensionDb.transaction('rw', table, async () => {
+  const index = extensionDb.productPublishingSummaries;
+  await extensionDb.transaction('rw', table, index, async () => {
     const id = createdProductId(accountId, copyId);
     const record = await table.get(id);
-    if (record?.productId === productId) await table.update(id, { publication, updatedAt: Date.now() });
+    if (record?.productId !== productId) return;
+    const updated = { ...record, publication, updatedAt: Date.now() };
+    await table.put(updated);
+    await indexPublishingDraft(index, updated, true);
   });
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import 'fake-indexeddb/auto';
-import { extensionDb } from '../src/background/db/extension-db.ts';
+import Dexie from 'dexie';
+import { EXTENSION_DB_NAME, extensionDb } from '../src/background/db/extension-db.ts';
 import {
   listProductCopyRecords,
   listProductCopySummaries,
@@ -219,6 +220,8 @@ test('continues a legacy draft timeline through publication and deletion', async
   const [legacy] = (await listPublishingRecords(query)).items;
   assert.equal((await getPublishingRecord(legacy.id))?.draft?.productId, draft.productId);
   const publication = { state: 'reviewing', status: 0, editStatus: 2 } as const;
+  await saveProductCopyPublication(draft.accountId, draft.copyId, draft.productId, publication);
+  assert.equal((await listPublishingRecords(query)).items[0].publicationState, 'reviewing');
   await recordPublishingChange(draft, '提交审核完成', { publication });
   const active = await listPublishingRecords(query);
   assert.equal(active.total, 1);
@@ -234,9 +237,15 @@ test('continues a legacy draft timeline through publication and deletion', async
   assert.equal(deleted?.events.length, 3);
 });
 
-test('paginates publishing records before IPC even when the full history exceeds 64 MiB', async () => {
+test('upgrades old history and reads only one indexed page even when details exceed 64 MiB', async () => {
   const { getPublishingRecord, listPublishingProducts, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
-  await resetDb();
+  await extensionDb.delete();
+  const previous = new Dexie(EXTENSION_DB_NAME);
+  previous.version(9).stores({
+    productPublishingAttempts: 'id, accountId, copyId, productId, updatedAt',
+    productCopyCreatedProducts: 'id, accountId, copyId, productId, updatedAt',
+  });
+  await previous.open();
   const message = 'x'.repeat(5 * 1024 * 1024);
   const attempts = Array.from({ length: 14 }, (_, index) => ({
     id: String(index), accountId: 'shop-1', copyId: 'taobao:111', title: '商品',
@@ -244,19 +253,41 @@ test('paginates publishing records before IPC even when the full history exceeds
     createdAt: index, updatedAt: index, events: [{ timestamp: index, message }],
   }));
   assert.ok(attempts.length * message.length > 64 * 1024 * 1024);
-  await extensionDb.productPublishingAttempts.bulkAdd(attempts);
+  await previous.table('productPublishingAttempts').bulkAdd([...attempts, {
+    id: 'old-running', accountId: 'shop-2', copyId: 'taobao:222', title: '旧任务', status: 'running',
+    createdAt: 0, updatedAt: 0, events: [],
+  }]);
+  await previous.table('productCopyCreatedProducts').add({
+    id: 'shop-2:taobao:333', accountId: 'shop-2', copyId: 'taobao:333', title: '旧草稿', productId: '999',
+    createdAt: 0, updatedAt: 0, sourceUrl: '',
+  });
+  previous.close();
+  await extensionDb.open();
 
+  let reads = 0;
+  const countRead = (row: unknown) => { reads++; return row; };
+  const rejectDetail = () => { throw new Error('分页不得读取明细表'); };
+  extensionDb.productPublishingSummaries.hook('reading', countRead);
+  extensionDb.productPublishingAttempts.hook('reading', rejectDetail);
+  extensionDb.productCopyCreatedProducts.hook('reading', rejectDetail);
   const first = await listPublishingRecords({ page: 1 });
+  assert.equal(reads, 12);
   const second = await listPublishingRecords({ page: 2, accountId: 'shop-1', copyId: 'taobao:111', status: 'failed' });
-  assert.equal(first.total, 14);
+  assert.equal(reads, 13);
+  assert.equal(first.total, 16);
   assert.equal(first.items.length, 12);
   assert.equal(first.items[0].id, '13');
   assert.ok(Buffer.byteLength(JSON.stringify(first)) < 16 * 1024);
   assert.equal(second.total, 13);
   assert.deepEqual(second.items.map(row => row.id), ['0']);
-  assert.equal((await listPublishingRecords({ page: 1, accountId: 'shop-2' })).total, 0);
-  assert.deepEqual(await listPublishingProducts(), [{ copyId: 'taobao:111', title: '商品', draftAccountIds: ['shop-1'] }]);
+  const interrupted = await listPublishingRecords({ page: 1, accountId: 'shop-2', status: 'interrupted' });
+  assert.equal(interrupted.items[0]?.id, 'old-running');
+  assert.deepEqual(await listPublishingProducts('shop-1'), [{ copyId: 'taobao:111', title: '商品', draftAccountIds: ['shop-1'] }]);
+  extensionDb.productPublishingSummaries.hook('reading').unsubscribe(countRead);
+  extensionDb.productPublishingAttempts.hook('reading').unsubscribe(rejectDetail);
+  extensionDb.productCopyCreatedProducts.hook('reading').unsubscribe(rejectDetail);
   assert.equal((await getPublishingRecord('13'))?.events[0].message.length, message.length);
+  assert.equal((await getPublishingRecord('legacy:shop-2:taobao:333:999'))?.draft?.productId, '999');
 });
 
 test('updates only the two template fields for the selected shop', async () => {

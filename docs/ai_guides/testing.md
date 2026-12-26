@@ -13,7 +13,7 @@
 
 ## CI
 
-CI（`.github/workflows/build.yml`）会在 PR 和推送 `main` 时执行 `npm run compile`、`npm test` 和 `npm run build`，不会自动修改或推送 `main`。发布版本时，在 Actions 页面手动运行 `Build & Release` 并填写版本号，工作流会创建对应 Tag、构建 `.zip` 并发布 GitHub Release。提交前务必先在本地跑通 `npm run verify`。
+CI（`.github/workflows/build.yml`）会在 PR 和推送 `main` 时执行 `npm run compile`、`npm test` 和 `npm run build`。推送 `main` 的检查通过后会自动递增最新 Tag、构建 `.zip` 并发布 GitHub Release，但不会修改或推送 `main`。也可以在 Actions 页面手动运行 `Build & Release` 并填写版本号。提交前务必先在本地跑通 `npm run verify`。
 
 ## 已知限制：`--experimental-strip-types` 不支持 `enum`
 

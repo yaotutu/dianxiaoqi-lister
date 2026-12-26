@@ -47,6 +47,6 @@ npm run verify
 
 ## Release
 
-GitHub Actions（[.github/workflows/build.yml](.github/workflows/build.yml)）在推送 `main` 或提交 PR 时只运行类型检查、测试和插件构建，不会修改或推送 `main`。
+GitHub Actions（[.github/workflows/build.yml](.github/workflows/build.yml)）在推送 `main` 后自动运行类型检查、测试和插件构建。全部通过后，工作流自动递增最新 Tag、生成插件包、创建 `v<version>` tag 并发布 GitHub Release。
 
-发布版本时，在 Actions 页面手动运行 `Build & Release`，填写明确的版本号，例如 `0.1.21`。工作流会在当前 `main` 提交上生成插件包、创建对应的 `v<version>` tag 并发布 GitHub Release。版本提交不再由 CI 自动回写到 `main`，因此日常开发不会因为发布流程产生远端分叉。
+发布过程只推送 Tag，不会修改或推送 `main`，因此保留自动发布能力的同时不会让远端分支凭空多出版本提交。也可以在 Actions 页面手动运行 `Build & Release` 并填写版本号覆盖自动版本。

@@ -10,12 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '要发布的版本号，例如 0.1.21'
-        required: true
+        description: '可选版本号，例如 0.1.21，留空则自动递增最新 Tag'
+        required: false
         type: string
 
 concurrency:
-  group: build-${{ github.ref }}
+  # 同一分支的发布严格排队，避免两个运行同时计算出相同的版本号。
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -48,10 +49,18 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Set release version
-        if: github.event_name == 'workflow_dispatch'
+      - name: Calculate release version
+        if: github.event_name != 'pull_request'
         run: |
-          VERSION='${{ inputs.version }}'
+          LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          REQUESTED_VERSION='${{ inputs.version }}'
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            VERSION="$REQUESTED_VERSION"
+          elif [[ "$LATEST_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          else
+            VERSION=$(node -p "require('./package.json').version")
+          fi
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
             echo "版本号格式无效：$VERSION" >&2
             exit 1
@@ -60,14 +69,15 @@ jobs:
             echo "版本 Tag 已存在：v${VERSION}" >&2
             exit 1
           fi
+          echo "准备发布 v${VERSION}，基于 ${LATEST_TAG:-无历史 Tag}"
           npm version "$VERSION" --no-git-tag-version
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       - name: Build Chrome extension
         run: npm run build
 
-      - name: Package Chrome extension for release
-        if: github.event_name == 'workflow_dispatch'
+      - name: Package Chrome extension
+        if: github.event_name != 'pull_request'
         run: |
           npm run zip
           mkdir -p release
@@ -78,7 +88,7 @@ jobs:
           echo "ZIP_PATH=${ZIP_PATH}" >> "$GITHUB_ENV"
 
       - name: Push release tag
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         run: |
           git tag -a "v${VERSION}" -m "Dianxiaoqi Lister v${VERSION}"
           git push origin "v${VERSION}"
@@ -91,7 +101,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release package artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: dianxiaoqi-lister-v${{ env.VERSION }}
@@ -99,7 +109,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}

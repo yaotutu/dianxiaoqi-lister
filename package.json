@@ -20,7 +20,7 @@
     "verify": "npm run test && npm run compile && npm run build",
     "data:wxshop-categories": "node scripts/fetch-wxshop-categories.mjs",
     "data:category-map:itemcats": "node scripts/build-taobao-itemcat-wxshop-category-map.mjs",
-    "push": "npm run verify && npm version patch -m 'chore: v%s' && git push --follow-tags",
+    "push": "npm run verify && git push",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

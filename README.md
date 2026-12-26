@@ -47,7 +47,6 @@ npm run verify
 
 ## Release
 
-现在已配置 **推送 `main` 即自动升版并发布**：
+GitHub Actions（[.github/workflows/build.yml](.github/workflows/build.yml)）在推送 `main` 或提交 PR 时只运行类型检查、测试和插件构建，不会修改或推送 `main`。
 
-1. 日常改动直接提交并推送到 `main`（推送前先执行 `git pull --rebase` 同步上一次 CI 自动回写的版本号提交）。
-2. GitHub Actions（[.github/workflows/build.yml](.github/workflows/build.yml)）会自动运行 `npm run compile` 与 `npm test`，通过后自动执行 patch 版本号 `+1`、重新打包 `output/chrome-mv3` 与 `.zip`、回写版本提交并创建 `v<version>` tag，最后自动发布到 GitHub Releases。
+发布版本时，在 Actions 页面手动运行 `Build & Release`，填写明确的版本号，例如 `0.1.21`。工作流会在当前 `main` 提交上生成插件包、创建对应的 `v<version>` tag 并发布 GitHub Release。版本提交不再由 CI 自动回写到 `main`，因此日常开发不会因为发布流程产生远端分叉。

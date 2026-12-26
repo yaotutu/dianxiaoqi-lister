@@ -54,6 +54,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         product: record,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
     });
     const offCurrentSaved = extensionApi.productCopy.onCurrentPageSaved(record => {
       setSingleBusy(false);
@@ -63,6 +64,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         product: record,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
     });
     const offFailed = extensionApi.productCopy.onFailed(payload => {
       setSingleBusy(false);
@@ -95,6 +97,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
       if (session.status === 'completed') {
         setSingleBusy(false);
         void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+        void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
       } else if (session.status === 'waiting-user-verification') {
         setSingleStatus({
           type: 'warning',

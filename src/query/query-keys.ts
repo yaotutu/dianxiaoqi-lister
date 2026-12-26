@@ -20,6 +20,7 @@ export const queryKeys = {
   },
   productCopy: {
     list: ['productCopy', 'list'] as const,
+    summaries: ['productCopy', 'summaries'] as const,
     draftParameterOptions: (accountId: string) => ['productCopy', 'draftParameterOptions', accountId] as const,
     publishingRecords: (accountId: string, copyId?: string) => ['productCopy', 'publishingRecords', accountId, copyId] as const,
     createdProductsForCopy: (copyId: string) => ['productCopy', 'createdProductsForCopy', copyId] as const,

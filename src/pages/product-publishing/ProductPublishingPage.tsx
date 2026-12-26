@@ -31,7 +31,8 @@ export default function ProductPublishingPage({ accounts }: Props) {
   const [statusFilter, setStatusFilter] = useState<ProductPublishingStatus>();
   const [selected, setSelected] = useState<string>();
 
-  const library = useQuery({ queryKey: queryKeys.productCopy.list, queryFn: extensionApi.productCopy.list });
+  // 上架记录只需要商品 ID 和标题，避免把完整采集快照通过扩展 IPC 传到页面。
+  const library = useQuery({ queryKey: queryKeys.productCopy.summaries, queryFn: extensionApi.productCopy.listSummaries });
   const recordKey = queryKeys.productCopy.publishingRecords(storeFilter ?? '', filter);
   const records = useQuery({
     queryKey: recordKey,

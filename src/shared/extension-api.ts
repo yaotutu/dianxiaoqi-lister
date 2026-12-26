@@ -11,6 +11,7 @@ import type {
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
   ProductCopyRecord,
+  ProductCopySummary,
   ProductCopyStoreUploadProgress,
   ProductPublishingTemplate,
   ProductCopyPublication,
@@ -127,6 +128,7 @@ export const extensionApi = {
     publication: (accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction): Promise<ProductCopyPublication> =>
       invoke('productCopy:publication', accountId, copyId, productId, action),
     list: (): Promise<ProductCopyRecord[]> => invoke('productCopy:list'),
+    listSummaries: (): Promise<ProductCopySummary[]> => invoke('productCopy:listSummaries'),
     remove: (copyId: string): Promise<void> => invoke('productCopy:remove', copyId),
     getDraftParameterOptions: (accountId: string): Promise<ProductCopyDraftParameterOptions> =>
       invoke('productCopy:getDraftParameterOptions', accountId),

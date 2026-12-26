@@ -21,6 +21,7 @@ import type {
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
   ProductCopyRecord,
+  ProductCopySummary,
   ProductPublishingRecord,
   ProductPublishingTemplate,
   ProductCopyFreightTemplateOption,
@@ -94,6 +95,7 @@ export interface RuntimeChannels {
   'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };
   'productCatalog:import': { args: [id: string]; result: void };
   'productCopy:list': { args: []; result: ProductCopyRecord[] };
+  'productCopy:listSummaries': { args: []; result: ProductCopySummary[] };
   'productCopy:remove': { args: [copyId: string]; result: void };
   'productCopy:getDraftParameterOptions': { args: [accountId: string]; result: ProductCopyDraftParameterOptions };
   'productCopy:getCategoryReuse': { args: [copyId: string]; result: import('./types.ts').ProductCopyCategoryReuse };

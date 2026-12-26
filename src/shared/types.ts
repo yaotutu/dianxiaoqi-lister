@@ -542,6 +542,13 @@ export interface ProductCopyRecord extends TaobaoProductSnapshot {
   updatedAt: number;
 }
 
+/** 上架记录筛选使用的轻量商品摘要，避免把完整采集快照跨扩展 IPC 传输。 */
+export interface ProductCopySummary {
+  id: string;
+  title: string;
+  updatedAt: number;
+}
+
 export interface ProductCopyCreatedProductRecord {
   publication?: ProductCopyPublication;
   /** 旧记录没有核对证据，只能查询发布状态，不能直接提审。 */

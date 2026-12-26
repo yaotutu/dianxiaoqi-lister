@@ -53,6 +53,7 @@ const FEATURE_CHANNELS = {
   'productCatalog:list': null,
   'productCatalog:import': null,
   'productCopy:list': null,
+  'productCopy:listSummaries': null,
   'productCopy:remove': null,
   'productCopy:getDraftParameterOptions': null,
   'productCopy:getCategoryReuse': null,

@@ -1,6 +1,6 @@
 import { editableFields, parseEditableProduct } from '../../shared/editable-product.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
-import type { ProductCopyRecord, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
+import type { ProductCopyRecord, ProductCopySummary, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
 import { collectionFieldLabels } from '../../shared/product-collection-fields.ts';
 import { createCatalogSubmission, wakeCatalogSync } from '../services/product-catalog-sync.ts';
 import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
@@ -132,6 +132,24 @@ export async function listProductCopyRecords(): Promise<ProductCopyRecord[]> {
     .reverse()
     .toArray();
   return listings.map(row => withCollectionGaps(row.edited ?? row.original));
+}
+
+/**
+ * 只返回商品筛选所需的摘要字段。
+ *
+ * 商品快照可能包含很大的页面模型和详情文本，上架记录页只需要标题与 ID，
+ * 不能把完整快照通过 chrome.runtime.sendMessage 返回给 dashboard。
+ */
+export async function listProductCopySummaries(): Promise<ProductCopySummary[]> {
+  const rows = await extensionDb.productLibraryRecords
+    .orderBy('updatedAt')
+    .reverse()
+    .toArray();
+  return rows.map(row => ({
+    id: row.id,
+    title: (row.edited ?? row.original).title,
+    updatedAt: row.updatedAt,
+  }));
 }
 
 export async function getProductCopyRecord(id: string): Promise<ProductCopyRecord | null> {

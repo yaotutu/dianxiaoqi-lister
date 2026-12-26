@@ -16,6 +16,7 @@ import {
 } from '../activity-logs/activity-log-service.ts';
 import {
   listProductCopyRecords,
+  listProductCopySummaries,
   removeProductCopyRecord,
   saveProductCopyRecord,
 } from '../store/product-copy-record-repository.ts';
@@ -409,5 +410,6 @@ export function installProductCopyTabCleanup(): void {
 
 export const productCopyRecordStore = {
   list: listProductCopyRecords,
+  listSummaries: listProductCopySummaries,
   remove: removeProductCopyRecord,
 };

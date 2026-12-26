@@ -73,6 +73,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
     mutationFn: extensionApi.productCatalog.import,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
       message.success('已加入本地商品');
     },
     onError: error => message.error(error.message),
@@ -88,6 +89,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
     onSuccess: (_data, copyId) => {
       setSelectedRowKeys(keys => keys.filter(key => key !== copyId));
       void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.list });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
       message.success('已删除本地商品');
     },
     onError: error => {
@@ -280,6 +282,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
                 queryKey: versionsKey, queryFn: () => extensionApi.productLibrary.versions(preview.id, cloud), staleTime: 0,
               });
               void queryClient.invalidateQueries({ queryKey: cloud ? ['productCatalog', 'products'] : queryKeys.productCopy.list });
+              if (!cloud) void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
               message.success('商品已保存');
               return latest.current.updatedAt;
             } : undefined} />

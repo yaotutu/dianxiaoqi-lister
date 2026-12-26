@@ -173,6 +173,9 @@ export function createProductCopyRuntimeHandlers(
     async 'productCopy:list'() {
       return productCopyRecordStore.list();
     },
+    async 'productCopy:listSummaries'() {
+      return productCopyRecordStore.listSummaries();
+    },
     async 'productCopy:remove'(args) {
       await productCopyRecordStore.remove(args[0] as string);
     },

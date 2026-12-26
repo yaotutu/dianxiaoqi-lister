@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto';
 import { extensionDb } from '../src/background/db/extension-db.ts';
 import {
   listProductCopyRecords,
+  listProductCopySummaries,
   removeProductCopyRecord,
   saveProductCopyRecord,
 } from '../src/background/store/product-copy-record-repository.ts';
@@ -63,6 +64,23 @@ test('product copy records are saved, listed newest first, overwritten by platfo
   await removeProductCopyRecord('taobao:1010211244888');
 
   assert.deepEqual((await listProductCopyRecords()).map(item => item.id), ['taobao:222']);
+});
+
+test('product copy summaries omit the full collection snapshot', async () => {
+  await resetDb();
+  await saveProductCopyRecord(sampleListing({
+    rawModel: { oversizedPageModel: 'kept only in IndexedDB' },
+    title: '摘要商品',
+  }));
+
+  const summaries = await listProductCopySummaries();
+
+  assert.deepEqual(summaries, [{
+    id: 'taobao:1010211244888',
+    title: '摘要商品',
+    updatedAt: summaries[0]!.updatedAt,
+  }]);
+  assert.equal('rawModel' in summaries[0]!, false);
 });
 
 test('created product records track completed product copies per account and copy id', async () => {

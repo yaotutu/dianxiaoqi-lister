@@ -11,3 +11,6 @@ export const collectionFieldLabels: Record<string, string> = {
   skuPrice: '部分 SKU 价格',
   skuStock: '部分 SKU 库存',
 };
+
+/** 页面给出了具体规格，重读后仍未给出价格时显示。 */
+export const SKU_PRICE_ACCOUNT_WARNING = '疑似账号问题，请切换账号后重试。';

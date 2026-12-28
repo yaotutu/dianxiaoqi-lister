@@ -46,6 +46,7 @@ function applySession(batch: ProductCopyBatch, session: ProductCopySession): voi
     item.status = session.status;
     item.copyId = session.copyId;
     item.error = session.lastError;
+    item.warning = session.warning;
     batch.nextAt = Date.now() + batch.intervalMinutes * 60_000;
     if (!batch.items.some(row => row.status === 'pending')) batch.running = false;
   }
@@ -76,6 +77,7 @@ function tick(): Promise<void> {
           item.sessionId = session.id;
           item.status = 'collecting';
           item.error = undefined;
+          item.warning = undefined;
           applySession(batch, getProductCopySession(session.id) ?? session);
         } catch (error) {
           batch.running = false;
@@ -131,11 +133,13 @@ export async function updateProductCopyBatch(command: ProductCopyBatchCommand): 
         break;
       }
       case 'retry': {
-        const item = state.items.find(row => row.key === command.key && row.status === 'failed');
+        const item = state.items.find(row => row.key === command.key &&
+          (row.status === 'failed' || (row.status === 'completed' && row.warning)));
         if (item) {
           item.status = 'pending';
           item.copyId = undefined;
           item.error = undefined;
+          item.warning = undefined;
           item.sessionId = undefined;
         }
         break;

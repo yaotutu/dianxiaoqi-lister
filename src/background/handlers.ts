@@ -62,7 +62,7 @@ async function handleMessage(
   const started = Date.now();
   const trace = { channel, runId, ...operationContext(channel, args) };
   // 读取失败也记录。高频轮询成功时无需逐次落库。
-  const tracked = !/:(?:get|list|checkAccess|read|quota|version|syncStatus|access|runs)/u.test(channel);
+  const tracked = !/:(?:get|list|checkAccess|read|quota|version|syncStatus|access|runs|stageSnapshot|discardSnapshot)/u.test(channel);
   if (tracked) await logger.info('操作开始', trace);
   try {
     const result = await routedHandler(args, sender);

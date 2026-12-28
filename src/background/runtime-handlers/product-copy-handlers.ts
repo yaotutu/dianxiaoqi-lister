@@ -1,7 +1,10 @@
 import { collectionReportAvailability, submitCollectionReport } from '../services/collection-report-service.ts';
 import type { CollectionReportInput } from '../../shared/collection-report.ts';
 import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
-import { editLocalProduct, getLocalProductVersions } from '../store/product-copy-record-repository.ts';
+import { editLocalProduct, listLocalProductPage } from '../store/product-copy-record-repository.ts';
+import type { LocalProductPageQuery } from '../../shared/product-catalog.ts';
+import type { CollectionSnapshotInput, CollectionSnapshotSegment } from '../../shared/collection-snapshot-transfer.ts';
+import { discardCollectionSnapshot, stageCollectionSnapshot, takeCollectionSnapshot } from '../services/collection-snapshot-transfer.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
 import { checkCloudProductAccess, editCloudProduct, getCloudProductVersions, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { getPublishingRecord, listPublishingProducts, listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
@@ -19,7 +22,6 @@ import type {
   CreateWxDraftBoxProductPrepareInput,
   CreateWxProductDraftSuggestionInput,
   DeleteCreatedWxDraftBoxProductInput,
-  TaobaoProductSnapshot,
   TaobaoSecurityChallengeSnapshot,
 } from '../../shared/types.ts';
 import type { RuntimeHandlerMap } from '../router/runtime-router.ts';
@@ -34,6 +36,7 @@ import { bindCloudFreightTemplate } from '../services/shop-binding-service.ts';
 import {
   completeProductCopySession,
   failProductCopySession,
+  normalizeTaobaoProductUrl,
   openProductCopySession,
   productCopyRecordStore,
   reportProductCopyChallenge,
@@ -57,6 +60,16 @@ import { getListingClient } from '../wxshop/client-registry';
 import { runSingleAuditPublication } from '../services/product-audit-service';
 
 type GetCurrentTabSession = (sender?: chrome.runtime.MessageSender) => Promise<unknown>;
+
+function collectionSender(sender?: chrome.runtime.MessageSender) {
+  if (sender?.tab?.id === undefined || sender.frameId !== 0 || !sender.url) {
+    throw new Error('请在淘宝或天猫商品详情页采集');
+  }
+  const url = normalizeTaobaoProductUrl(sender.url);
+  if (!new URL(url).pathname.endsWith('/item.htm')) throw new Error('当前页面不是商品详情页');
+  const tabId = sender.tab.id;
+  return { url, tabId, owner: JSON.stringify([tabId, sender.documentId, sender.url]) };
+}
 
 async function requireAvailablePublishingTemplate(accountId: string, selection?: ProductPublishingTemplate) {
   const appSettings = await getAppSettings();
@@ -158,9 +171,14 @@ export function createProductCopyRuntimeHandlers(
       }
       return `data:${image.type};base64,${btoa(binary)}`;
     },
-    async 'productLibrary:versions'([id, cloud]) {
-      if (typeof id !== 'string' || typeof cloud !== 'boolean') throw new Error('商品参数无效');
-      return cloud ? getCloudProductVersions(id) : getLocalProductVersions(id);
+    async 'productLibrary:listLocal'([input]) {
+      if (!input || typeof input !== 'object') throw new Error('商品分页参数无效');
+      const { page, search } = input as LocalProductPageQuery;
+      return listLocalProductPage({ page, search: typeof search === 'string' ? search.slice(0, 512) : undefined });
+    },
+    async 'productLibrary:versions'([id]) {
+      if (typeof id !== 'string') throw new Error('商品参数无效');
+      return getCloudProductVersions(id);
     },
     async 'productLibrary:edit'([id, cloud, updatedAt, content]) {
       if (typeof id !== 'string' || typeof cloud !== 'boolean' || typeof updatedAt !== 'number') throw new Error('商品参数无效');
@@ -179,9 +197,6 @@ export function createProductCopyRuntimeHandlers(
     async 'productCatalog:import'([id]) {
       if (typeof id !== 'string') throw new Error('共享商品 ID 无效');
       await importSharedProduct(id);
-    },
-    async 'productCopy:list'() {
-      return productCopyRecordStore.list();
     },
     async 'productCopy:listSummaries'() {
       return productCopyRecordStore.listSummaries();
@@ -216,14 +231,19 @@ export function createProductCopyRuntimeHandlers(
     async 'productCopy:resolveChallenge'(args) {
       return resolveProductCopyChallenge(args[0] as string);
     },
-    async 'productCopy:saveCurrentPage'([snapshot], sender) {
-      if (sender?.tab?.id === undefined || sender.frameId !== 0 || !sender.url) {
-        throw new Error('请在淘宝或天猫商品详情页采集');
-      }
-      return saveCurrentPageProductCopy(sender.url, sender.tab.id, snapshot as TaobaoProductSnapshot);
+    async 'productCopy:stageSnapshot'([segment], sender) {
+      stageCollectionSnapshot(collectionSender(sender).owner, segment as CollectionSnapshotSegment);
     },
-    async 'productCopy:complete'(args, sender) {
-      return completeProductCopySession(args[0] as string, args[1] as TaobaoProductSnapshot, sender?.tab?.id);
+    async 'productCopy:discardSnapshot'([id], sender) {
+      if (typeof id === 'string') discardCollectionSnapshot(collectionSender(sender).owner, id);
+    },
+    async 'productCopy:saveCurrentPage'([input], sender) {
+      const { url, tabId, owner } = collectionSender(sender);
+      return saveCurrentPageProductCopy(url, tabId, takeCollectionSnapshot(owner, input as CollectionSnapshotInput));
+    },
+    async 'productCopy:complete'([sessionId, input], sender) {
+      const { tabId, owner } = collectionSender(sender);
+      return completeProductCopySession(sessionId as string, takeCollectionSnapshot(owner, input as CollectionSnapshotInput), tabId);
     },
     async 'productCopy:fail'(args) {
       return failProductCopySession(args[0] as string, args[1] as string);

@@ -3,6 +3,7 @@ declare namespace chrome {
     interface MessageSender {
       tab?: tabs.Tab;
       frameId?: number;
+      documentId?: string;
       url?: string;
     }
 

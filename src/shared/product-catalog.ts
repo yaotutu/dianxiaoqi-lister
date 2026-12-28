@@ -10,6 +10,19 @@ export type CatalogSnapshot = Omit<ProductCopyRecord, 'identity' | 'id' | 'sourc
 
 export type ProductLibraryRow = Pick<ProductCopyRecord, 'id' | 'title' | 'updatedAt' | 'collectedAt' | 'missingFields'>;
 
+export interface LocalProductPageQuery {
+  page: number;
+  search?: string;
+}
+
+export interface LocalProductPageResult {
+  items: (ProductLibraryRow & { draftAccountIds: string[] })[];
+  total: number;
+  libraryCount: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface ProductCatalogPageResult {
   items: ProductLibraryRow[];
   nextCursor: string | null;

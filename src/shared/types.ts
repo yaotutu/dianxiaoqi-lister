@@ -485,6 +485,8 @@ export interface TaobaoProductDetailContent {
 export interface TaobaoProductCollectionDiagnostics {
   /** 页面模型明确返回了完整的 SKU 成员表，包括空表。 */
   skuRosterRead?: boolean;
+  /** 本次采集在读取历史记录之前确认缺价的规格数。 */
+  skuPriceMissingCount?: number;
   usedPageModel: boolean;
   usedDocumentFallback: boolean;
   sources: Record<string, string>;
@@ -540,6 +542,14 @@ export interface ProductCopyRecord extends TaobaoProductSnapshot {
   sourceUrl: string;
   missingFields: string[];
   updatedAt: number;
+}
+
+/** 采集完成消息供工作台刷新和显示结果，完整商品保留在本地库。 */
+export interface ProductCopyCollectionReceipt {
+  id: string;
+  title: string;
+  missingFields: string[];
+  skuPriceMissingCount?: number;
 }
 
 /** 上架记录筛选使用的轻量商品摘要，避免把完整采集快照跨扩展 IPC 传输。 */
@@ -667,6 +677,7 @@ export interface ProductCopyBatchItem {
   sessionId?: string;
   copyId?: string;
   error?: string;
+  warning?: string;
 }
 
 export interface ProductCopyBatch {
@@ -1063,6 +1074,7 @@ export interface ProductCopySession {
   tabId?: number;
   copyId?: string;
   lastError?: string;
+  warning?: string;
   challenge?: TaobaoSecurityChallengeSnapshot;
 }
 

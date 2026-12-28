@@ -4,6 +4,7 @@ import type { CatalogSnapshot, ProductCatalogPageResult } from '../../shared/pro
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
 import { extensionDb } from '../db/extension-db.ts';
+import { summarizeLocalProduct } from '../db/product-library-index.ts';
 
 /** 归档索引随本次云商品读取使用，原始商品快照保持原样。 */
 const cloudImageIndexes = new WeakMap<ProductCopyRecord, Record<string, string>>();
@@ -116,8 +117,11 @@ export async function readCatalogImageByHash(hash: string): Promise<Blob | undef
 /** 显式导入保留已有本地版本，导入不重复触发同步。 */
 export async function importSharedProduct(id: string): Promise<void> {
   const listing = await getCloudProduct(id);
-  await extensionDb.transaction('rw', extensionDb.productLibraryRecords, async () => {
-    if (!await extensionDb.productLibraryRecords.get(id)) await extensionDb.productLibraryRecords.add({ id, updatedAt: listing.updatedAt, original: listing });
-    else throw new Error('本地已有该商品，可以直接上架');
+  const records = extensionDb.productLibraryRecords;
+  const summaries = extensionDb.productLibrarySummaries;
+  await extensionDb.transaction('rw', records, summaries, async () => {
+    if (await records.where('id').equals(id).count()) throw new Error('本地已有该商品，可以直接上架');
+    await records.add({ id, updatedAt: listing.updatedAt, original: listing });
+    await summaries.add(summarizeLocalProduct(listing));
   });
 }

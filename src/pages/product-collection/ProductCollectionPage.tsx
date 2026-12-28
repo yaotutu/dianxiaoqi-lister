@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
-import type { ProductCopyBatchCommand, ProductCopyBatchItem, ProductCopyRecord } from '../../shared/types';
+import { SKU_PRICE_ACCOUNT_WARNING } from '../../shared/product-collection-fields';
+import type { ProductCopyBatchCommand, ProductCopyBatchItem } from '../../shared/types';
 
 const batchKey = ['productCopy', 'batch'] as const;
 const statusLabels = { pending: '待采集', collecting: '采集中', completed: '已保存', failed: '失败' };
@@ -16,7 +17,7 @@ type SingleCollectStatus =
   | { type: 'info'; message: string }
   | { type: 'warning'; message: string }
   | { type: 'error'; message: string }
-  | { type: 'success'; message: string; product: ProductCopyRecord };
+  | { type: 'success'; message: string; warning?: string };
 
 /** 商品采集页：合并单链接即时采集和批量队列采集，只负责把商品采到本地库。 */
 export default function ProductCollectionPage({ onGoLibrary }: ProductCollectionPageProps) {
@@ -51,7 +52,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
       setSingleStatus({
         type: 'success',
         message: `已采集并保存到本地商品：${record.title || record.id}`,
-        product: record,
+        warning: record.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : undefined,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
@@ -61,7 +62,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
       setSingleStatus({
         type: 'success',
         message: `当前页商品已保存到本地商品：${record.title || record.id}`,
-        product: record,
+        warning: record.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : undefined,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
@@ -141,8 +142,9 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
               {singleStatus && (
                 <Alert
                   showIcon
-                  type={singleStatus.type}
+                  type={singleStatus.type === 'success' && singleStatus.warning ? 'warning' : singleStatus.type}
                   title={singleStatus.message}
+                  description={singleStatus.type === 'success' ? singleStatus.warning : undefined}
                   action={singleStatus.type === 'success' && onGoLibrary ? (
                     <Button size="small" type="primary" onClick={onGoLibrary}>
                       去本地商品查看
@@ -178,8 +180,8 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
           tableLayout="fixed" scroll={{ x: 760 }} pagination={{ pageSize: 10 }} columns={[
             { title: '商品链接', dataIndex: 'url', ellipsis: true },
             { title: '状态', width: 100, render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
-            { title: '失败原因', dataIndex: 'error', width: 290, ellipsis: true },
-            { title: '操作', width: 90, render: (_, item) => item.status === 'failed' && (
+            { title: '结果说明', width: 290, ellipsis: true, render: (_, item) => item.error || item.warning || '—' },
+            { title: '操作', width: 90, render: (_, item) => (item.status === 'failed' || (item.status === 'completed' && item.warning)) && (
               <Button size="small" disabled={command.isPending} onClick={() => send({ action: 'retry', key: item.key })}>重试</Button>
             ) },
           ]} />

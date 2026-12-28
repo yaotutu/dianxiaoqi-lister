@@ -199,7 +199,12 @@ export async function migrateStore(): Promise<void> {
   };
   await localStorage.remove([...LEGACY_BUSINESS_KEYS, ...legacyCacheKeys(store)]);
   if ((typeof store.storageVersion === 'number' ? store.storageVersion : 0) < 12) {
-    await extensionDb.productLibraryRecords.clear();
+    const records = extensionDb.productLibraryRecords;
+    const summaries = extensionDb.productLibrarySummaries;
+    await extensionDb.transaction('rw', records, summaries, async () => {
+      await records.clear();
+      await summaries.clear();
+    });
   }
   await chrome.storage.local.set({ storageVersion: CURRENT_STORAGE_VERSION });
 }

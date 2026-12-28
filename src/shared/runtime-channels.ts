@@ -4,7 +4,8 @@ import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
-import type { ProductCatalogPageResult } from './product-catalog';
+import type { LocalProductPageQuery, LocalProductPageResult, ProductCatalogPageResult } from './product-catalog';
+import type { CollectionSnapshotInput, CollectionSnapshotSegment } from './collection-snapshot-transfer';
 /** 上货工作台的全局 IPC 协议，由 extensionApi 暴露给页面。 */
 import type { DraftBoxDeleteItem, DraftBoxFilter, DraftBoxListResult } from './draft-box';
 import type { ProductAuditRun } from './product-audit';
@@ -21,6 +22,7 @@ import type {
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
   ProductCopyRecord,
+  ProductCopyCollectionReceipt,
   ProductCopySummary,
   ProductPublishingRecord,
   ProductPublishingPageQuery,
@@ -45,7 +47,6 @@ import type {
   ProductQrcodeResult,
   ProductCopySession,
   SyncWxCategoryProductRulesInput,
-  TaobaoProductSnapshot,
   TaobaoSecurityChallengeSnapshot,
   TaobaoLoginSnapshot,
   TaobaoWorkspaceRole,
@@ -91,13 +92,13 @@ export interface RuntimeChannels {
   'productLibrary:previewImage': { args: [url: string, cloud: boolean, hash?: string]; result: string | null };
   'productLibrary:reportAvailability': { args: [id: string, collectedAt: number]; result: { pageBytes: number; pageStatus?: string } };
   'productLibrary:submitReport': { args: [input: CollectionReportInput]; result: string };
-  'productLibrary:versions': { args: [id: string, cloud: boolean]; result: ProductVersions };
+  'productLibrary:listLocal': { args: [query: LocalProductPageQuery]; result: LocalProductPageResult };
+  'productLibrary:versions': { args: [id: string]; result: ProductVersions };
   'productLibrary:edit': { args: [id: string, cloud: boolean, updatedAt: number, content: EditableProduct]; result: void };
   'productCatalog:access': { args: []; result: boolean };
   'productCatalog:get': { args: [id: string]; result: ProductCopyRecord };
   'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };
   'productCatalog:import': { args: [id: string]; result: void };
-  'productCopy:list': { args: []; result: ProductCopyRecord[] };
   'productCopy:listSummaries': { args: []; result: ProductCopySummary[] };
   'productCopy:remove': { args: [copyId: string]; result: void };
   'productCopy:getDraftParameterOptions': { args: [accountId: string]; result: ProductCopyDraftParameterOptions };
@@ -118,8 +119,10 @@ export interface RuntimeChannels {
   'productCopy:markPageReady': { args: [sessionId: string]; result: ProductCopySession };
   'productCopy:reportChallenge': { args: [sessionId: string, snapshot: TaobaoSecurityChallengeSnapshot]; result: ProductCopySession };
   'productCopy:resolveChallenge': { args: [sessionId: string]; result: ProductCopySession };
-  'productCopy:saveCurrentPage': { args: [snapshot: TaobaoProductSnapshot]; result: ProductCopyRecord };
-  'productCopy:complete': { args: [sessionId: string, snapshot: TaobaoProductSnapshot]; result: ProductCopyRecord };
+  'productCopy:stageSnapshot': { args: [segment: CollectionSnapshotSegment]; result: void };
+  'productCopy:discardSnapshot': { args: [transferId: string]; result: void };
+  'productCopy:saveCurrentPage': { args: [input: CollectionSnapshotInput]; result: ProductCopyCollectionReceipt };
+  'productCopy:complete': { args: [sessionId: string, input: CollectionSnapshotInput]; result: ProductCopyCollectionReceipt };
   'productCopy:fail': { args: [sessionId: string, error: string]; result: ProductCopySession };
   'productCopy:suggestWxCategoryFromFullList': { args: [input: CreateWxProductDraftSuggestionInput]; result: WxProductDraftSuggestionResult };
   'productCopy:prepareWxDraftBoxProduct': { args: [input: CreateWxDraftBoxProductPrepareInput]; result: WxDraftBoxProductPrepareResult };

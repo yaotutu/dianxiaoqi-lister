@@ -1,5 +1,6 @@
 import { detectLoginHostRedirect, detectLoginPopupWidget } from '../dom/login-detector.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../../shared/product-collection-merge.ts';
+import { SKU_PRICE_ACCOUNT_WARNING } from '../../../shared/product-collection-fields.ts';
 import { extensionApi } from '../../../shared/extension-api.ts';
 import type { ProductCopySession, TaobaoProductSnapshot } from '../../../shared/types.ts';
 import {
@@ -112,13 +113,19 @@ async function collectProductSnapshot(mode: 'manual' | 'batch'): Promise<TaobaoP
   if (!detectTaobaoProductDetailPage(url)) {
     throw new Error('当前页面不是淘宝或天猫商品详情页');
   }
-  const snapshot = await collectTaobaoProductSnapshotFromSources(() => {
+  function assertSamePage() {
     if (location.href !== url) throw new Error('当前商品已变化，请重新采集');
     if (mode === 'batch' && detectTaobaoSecurityChallenge().detected) throw new Error('请先完成淘宝页面验证，再采集商品');
-    return readTaobaoProductSnapshotFromDocument(document, url);
-  }, collectTaobaoProductFromPageWorld);
-  if (location.href !== url) throw new Error('当前商品已变化，请重新采集');
-  if (mode === 'batch' && detectTaobaoSecurityChallenge().detected) throw new Error('请先完成淘宝页面验证，再采集商品');
+  }
+  const snapshot = await collectWithSkuPriceRetry(async () => {
+    assertSamePage();
+    const result = await collectTaobaoProductSnapshotFromSources(() => {
+      assertSamePage();
+      return readTaobaoProductSnapshotFromDocument(document, url);
+    }, collectTaobaoProductFromPageWorld);
+    assertSamePage();
+    return result;
+  }, () => delay(600));
   if (!isTaobaoProductSnapshotUseful(snapshot) || (mode === 'manual' && !hasReadableProductData(snapshot))) {
     if (mode === 'manual' && detectLoginPopupWidget().matched) {
       throw new Error('当前页面未读取到商品资料，请先处理淘宝登录弹窗');
@@ -126,6 +133,31 @@ async function collectProductSnapshot(mode: 'manual' | 'batch'): Promise<TaobaoP
     throw new Error('当前页面未读取到商品资料');
   }
   return snapshot;
+}
+
+function countMissingSkuPrices(snapshot: TaobaoProductSnapshot): number {
+  if (!snapshot.diagnostics.usedPageModel) return 0;
+  return snapshot.sku.matrix.filter(sku => sku.skuId?.trim() && sku.priceMoney == null && !sku.priceText.trim()).length;
+}
+
+/** 仅重读一次，同款同规格的本次数据可补齐价格，历史价格留到入库阶段处理。 */
+export async function collectWithSkuPriceRetry(
+  read: () => Promise<TaobaoProductSnapshot>,
+  wait: () => Promise<void>,
+): Promise<TaobaoProductSnapshot> {
+  const initial = await read();
+  if (!countMissingSkuPrices(initial)) return initial;
+
+  await wait();
+  const reread = await read();
+  const sameProduct = reread.identity.itemId === initial.identity.itemId && reread.identity.platform === initial.identity.platform;
+  const current = sameProduct && reread.diagnostics.usedPageModel
+    ? { ...initial, sku: { ...initial.sku, matrix: mergeCollectedSkus(initial.sku.matrix, reread.sku.matrix, false) } }
+    : initial;
+  const missingCount = countMissingSkuPrices(current);
+  if (!missingCount) return current;
+  return { ...current, diagnostics: { ...current.diagnostics, skuPriceMissingCount: missingCount,
+    warnings: [...current.diagnostics.warnings, SKU_PRICE_ACCOUNT_WARNING] } };
 }
 
 // 手动采集以实际读到的商品内容为准，URL 中的 ID 只用于识别商品。

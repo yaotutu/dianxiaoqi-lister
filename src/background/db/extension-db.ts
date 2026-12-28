@@ -2,17 +2,17 @@ import type { CollectionEvidenceRecord } from '../services/collection-report-ser
 import type { DiagnosticEntry } from '../../shared/diagnostic-log';
 import type { ShopScope } from '../../shared/shop-binding';
 import type { ListingSourceSyncRecord } from '../../shared/listing-source';
-import type { ProductCatalogSubmission } from '../../shared/product-catalog';
+import type { ProductCatalogSubmission, ProductLibraryRow } from '../../shared/product-catalog';
 import type { ProductAuditRun } from '../../shared/product-audit';
 import Dexie, { type Table } from 'dexie';
 import { upgradePublishingIndex, type PublishingIndex } from './publishing-index.ts';
+import { upgradeLocalProductSummaries, type StoredLocalProduct } from './product-library-index.ts';
 import type { NotificationPreference } from '../../shared/notification';
 import type { AppSettings } from '../../shared/settings';
 import type {
   Config,
   ProductCopyCreatedProductRecord,
   ProductCopyDefaultSettings,
-  ProductCopyRecord,
   ProductPublishingAttempt,
   Order,
   OrderAssociation,
@@ -106,7 +106,8 @@ export class ExtensionDb extends Dexie {
   accountWorkspaces!: Table<AccountWorkspaceRecord, string>;
   accountLogs!: Table<AccountLogRecord, string>;
   accountSyncStates!: Table<AccountSyncStateRecord, string>;
-  productLibraryRecords!: Table<{ id: string; updatedAt: number; original: ProductCopyRecord; edited?: ProductCopyRecord }, string>;
+  productLibraryRecords!: Table<StoredLocalProduct, string>;
+  productLibrarySummaries!: Table<ProductLibraryRow, string>;
   productCopyCreatedProducts!: Table<ProductCopyCreatedProductRecord, string>;
   productPublishingAttempts!: Table<ProductPublishingAttempt, string>;
   productPublishingSummaries!: PublishingIndex;
@@ -153,6 +154,10 @@ export class ExtensionDb extends Dexie {
     this.version(10).stores({
       productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId]',
     }).upgrade(upgradePublishingIndex);
+    this.version(11).stores({
+      productLibrarySummaries: 'id, updatedAt',
+      productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId], [copyId+status+accountId]',
+    }).upgrade(upgradeLocalProductSummaries);
   }
 }
 

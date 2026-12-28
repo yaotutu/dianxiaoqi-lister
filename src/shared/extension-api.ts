@@ -1,4 +1,6 @@
 import type { CollectionReportInput } from './collection-report.ts';
+import { COLLECTION_SEGMENT_LENGTH, MAX_COLLECTION_SNAPSHOT_LENGTH, type CollectionSnapshotInput } from './collection-snapshot-transfer.ts';
+import type { LocalProductPageQuery } from './product-catalog';
 import type { EditableProduct } from './editable-product.ts';
 import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
@@ -10,7 +12,7 @@ import type {
   ProductCopyDefaultSettings,
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
-  ProductCopyRecord,
+  ProductCopyCollectionReceipt,
   ProductCopySummary,
   ProductCopyStoreUploadProgress,
   ProductPublishingTemplate,
@@ -54,6 +56,28 @@ async function invoke<K extends RuntimeChannel>(channel: K, ...args: RuntimeArgs
     throw new Error(response?.error || `Runtime request failed: ${channel}`);
   }
   return response.result as RuntimeResult<K>;
+}
+
+/** 循序确认各段，保存成功后只取摘要。失败时释放未用完的临时数据。 */
+async function sendCollectionSnapshot(
+  snapshot: TaobaoProductSnapshot,
+  finish: (input: CollectionSnapshotInput) => Promise<ProductCopyCollectionReceipt>,
+) {
+  const text = JSON.stringify(snapshot);
+  if (text.length <= COLLECTION_SEGMENT_LENGTH) return finish({ text });
+  if (text.length > MAX_COLLECTION_SNAPSHOT_LENGTH) throw new Error('采集数据过大，无法保存该商品');
+  const id = crypto.randomUUID();
+  try {
+    for (let offset = 0; offset < text.length; offset += COLLECTION_SEGMENT_LENGTH) {
+      await invoke('productCopy:stageSnapshot', {
+        id, length: text.length, offset, text: text.slice(offset, offset + COLLECTION_SEGMENT_LENGTH),
+      });
+    }
+    return await finish({ transferId: id });
+  } catch (error) {
+    await invoke('productCopy:discardSnapshot', id).catch(() => {});
+    throw error;
+  }
 }
 
 function onRuntimeEvent<T>(event: string, callback: (payload: T) => void): () => void {
@@ -110,10 +134,11 @@ export const extensionApi = {
     finish: (taskId: string) => invoke('shopCollection:finish', taskId),
   },
   productLibrary: {
+    listLocal: (query: LocalProductPageQuery) => invoke('productLibrary:listLocal', query),
     reportAvailability: (id: string, collectedAt: number) => invoke('productLibrary:reportAvailability', id, collectedAt),
     submitReport: (input: CollectionReportInput) => invoke('productLibrary:submitReport', input),
     previewImage: (url: string, cloud: boolean, hash?: string) => invoke('productLibrary:previewImage', url, cloud, hash),
-    versions: (id: string, cloud: boolean) => invoke('productLibrary:versions', id, cloud),
+    versions: (id: string) => invoke('productLibrary:versions', id),
     edit: (id: string, cloud: boolean, updatedAt: number, content: EditableProduct) =>
       invoke('productLibrary:edit', id, cloud, updatedAt, content),
   },
@@ -128,7 +153,6 @@ export const extensionApi = {
     updateBatch: (command: import('./types').ProductCopyBatchCommand) => invoke('productCopy:updateBatch', command),
     publication: (accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction): Promise<ProductCopyPublication> =>
       invoke('productCopy:publication', accountId, copyId, productId, action),
-    list: (): Promise<ProductCopyRecord[]> => invoke('productCopy:list'),
     listSummaries: (): Promise<ProductCopySummary[]> => invoke('productCopy:listSummaries'),
     remove: (copyId: string): Promise<void> => invoke('productCopy:remove', copyId),
     getDraftParameterOptions: (accountId: string): Promise<ProductCopyDraftParameterOptions> =>
@@ -154,10 +178,10 @@ export const extensionApi = {
     ): Promise<ProductCopySession> => invoke('productCopy:reportChallenge', sessionId, snapshot),
     resolveChallenge: (sessionId: string): Promise<ProductCopySession> =>
       invoke('productCopy:resolveChallenge', sessionId),
-    saveCurrentPage: (snapshot: TaobaoProductSnapshot): Promise<ProductCopyRecord> =>
-      invoke('productCopy:saveCurrentPage', snapshot),
-    complete: (sessionId: string, snapshot: TaobaoProductSnapshot): Promise<ProductCopyRecord> =>
-      invoke('productCopy:complete', sessionId, snapshot),
+    saveCurrentPage: (snapshot: TaobaoProductSnapshot): Promise<ProductCopyCollectionReceipt> =>
+      sendCollectionSnapshot(snapshot, id => invoke('productCopy:saveCurrentPage', id)),
+    complete: (sessionId: string, snapshot: TaobaoProductSnapshot): Promise<ProductCopyCollectionReceipt> =>
+      sendCollectionSnapshot(snapshot, id => invoke('productCopy:complete', sessionId, id)),
     fail: (sessionId: string, error: string): Promise<ProductCopySession> =>
       invoke('productCopy:fail', sessionId, error),
     suggestWxCategoryFromFullList: (input: CreateWxProductDraftSuggestionInput): Promise<WxProductDraftSuggestionResult> =>
@@ -190,9 +214,9 @@ export const extensionApi = {
       invoke('productCopy:createWxDraftBoxProduct', input),
     deleteCreatedWxDraftBoxProduct: (input: DeleteCreatedWxDraftBoxProductInput): Promise<DeleteCreatedWxDraftBoxProductResult> =>
       invoke('productCopy:deleteCreatedWxDraftBoxProduct', input),
-    onCurrentPageSaved: (callback: (listing: ProductCopyRecord) => void) =>
+    onCurrentPageSaved: (callback: (listing: ProductCopyCollectionReceipt) => void) =>
       onRuntimeEvent('productCopy:currentPageSaved', callback),
-    onCompleted: (callback: (listing: ProductCopyRecord) => void) =>
+    onCompleted: (callback: (listing: ProductCopyCollectionReceipt) => void) =>
       onRuntimeEvent('productCopy:completed', callback),
     onFailed: (callback: (payload: { url: string; error: string }) => void) =>
       onRuntimeEvent('productCopy:failed', callback),

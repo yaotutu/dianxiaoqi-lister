@@ -12,7 +12,8 @@ function source(path) {
 test('product copy collection uses typed runtime channels and a thin router registration', () => {
   assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:open'/);
   assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:complete'/);
-  assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:list'/);
+  assert.match(source('src/shared/runtime-channels.ts'), /'productLibrary:listLocal'/);
+  assert.doesNotMatch(source('src/shared/runtime-channels.ts'), /'productCopy:list'/);
   assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:listSummaries'/);
   assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:getDraftParameterOptions'/);
   assert.match(source('src/shared/runtime-channels.ts'), /'productCopy:getCreatedProduct'/);

@@ -1,4 +1,4 @@
-import { collectionFieldLabels } from '../../../shared/product-collection-fields.ts';
+import { collectionFieldLabels, SKU_PRICE_ACCOUNT_WARNING } from '../../../shared/product-collection-fields.ts';
 import { detectTaobaoProductDetailPage } from '../adapters/product-detail-collection-adapter.ts';
 import { collectCurrentProductPage } from './product-copy-workflow.ts';
 
@@ -35,9 +35,10 @@ export function mountCurrentProductCollection(): (() => void) | undefined {
     try {
       const record = await collectCurrentProductPage();
       const missing = record.missingFields.map(field => collectionFieldLabels[field] ?? field);
-      status.textContent = missing.length
+      const saved = missing.length
         ? `已保存到本地商品库。缺少${missing.join('、')}。`
         : '已保存到本地商品库。';
+      status.textContent = saved + (record.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : '');
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : '采集失败，请重试';
     } finally {

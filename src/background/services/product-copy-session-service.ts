@@ -2,6 +2,7 @@ import { captureCollectionEvidence, storeCollectionEvidence } from './collection
 import { v4 as uuidv4 } from 'uuid';
 import type {
   ProductCopyRecord,
+  ProductCopyCollectionReceipt,
   CreateProductCopySessionInput,
   ProductCopySession,
   ProductCopySessionStatus,
@@ -15,7 +16,6 @@ import {
   recordActivityWaitingUser,
 } from '../activity-logs/activity-log-service.ts';
 import {
-  listProductCopyRecords,
   listProductCopySummaries,
   removeProductCopyRecord,
   saveProductCopyRecord,
@@ -26,6 +26,7 @@ import { archiveProductCopyImages } from './product-copy-image-transfer-service.
 import { collectCatalogImageUrls } from '../../shared/product-catalog.ts';
 import { renderedCatalogImages } from './product-catalog-sync.ts';
 import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
+import { SKU_PRICE_ACCOUNT_WARNING } from '../../shared/product-collection-fields.ts';
 
 const imageArchiveLogger = createDiagnosticLogger({ domain: 'productCopy', component: 'image-opfs' });
 
@@ -306,11 +307,18 @@ async function persistProductSnapshot(snapshot: TaobaoProductSnapshot, tabId: nu
   return listing;
 }
 
+/** 即使保留了人工编辑版，也使用本次页面读取的缺价判断。 */
+function collectionReceipt(listing: ProductCopyRecord, snapshot: TaobaoProductSnapshot): ProductCopyCollectionReceipt {
+  return { id: listing.id, title: listing.title.slice(0, 512),
+    missingFields: listing.missingFields.slice(0, 50).map(field => field.slice(0, 512)),
+    skuPriceMissingCount: snapshot.diagnostics.skuPriceMissingCount };
+}
+
 export async function saveCurrentPageProductCopy(
   senderUrl: string,
   tabId: number,
   snapshot: TaobaoProductSnapshot,
-): Promise<ProductCopyRecord> {
+): Promise<ProductCopyCollectionReceipt> {
   const url = normalizeTaobaoProductUrl(senderUrl);
   const page = new URL(url);
   const platform = page.hostname === 'item.taobao.com' ? 'taobao' : 'tmall';
@@ -320,25 +328,28 @@ export async function saveCurrentPageProductCopy(
     throw new Error('当前商品已变化，请重新采集');
   }
   const listing = await persistProductSnapshot(snapshot, tabId);
-  emitProductCopyEvent('productCopy:currentPageSaved', listing);
-  return listing;
+  const receipt = collectionReceipt(listing, snapshot);
+  emitProductCopyEvent('productCopy:currentPageSaved', receipt);
+  return receipt;
 }
 
 export async function completeProductCopySession(
   sessionId: string,
   snapshot: TaobaoProductSnapshot,
   senderTabId?: number,
-): Promise<ProductCopyRecord> {
+): Promise<ProductCopyCollectionReceipt> {
   await restoreProductCopySession();
   const session = getFreshSession(sessionId);
   if (!session) throw new Error('商品采集会话已过期，请重新采集');
   if (isTerminalSession(session) || activeSessionId !== sessionId) throw new Error('商品采集任务已结束');
   if (senderTabId === undefined || senderTabId !== session.tabId) throw new Error('采集标签页不匹配');
   const listing = await persistProductSnapshot(snapshot, senderTabId);
+  const receipt = collectionReceipt(listing, snapshot);
   const next = {
     ...session,
     status: 'completed' as const,
     copyId: listing.id,
+    warning: receipt.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : undefined,
     challenge: undefined,
     updatedAt: now(),
   };
@@ -350,10 +361,10 @@ export async function completeProductCopySession(
     title: '淘宝商品采集完成',
     detail: `${listing.title || listing.identity.itemId}，SKU ${listing.sku.matrix.length} 个，参数 ${listing.params.length} 项`,
   });
-  emitProductCopyEvent('productCopy:completed', listing);
+  emitProductCopyEvent('productCopy:completed', receipt);
   notifyBatch(next);
   releaseSessionPage(sessionId);
-  return listing;
+  return receipt;
 }
 
 export async function failProductCopySession(
@@ -409,7 +420,6 @@ export function installProductCopyTabCleanup(): void {
 }
 
 export const productCopyRecordStore = {
-  list: listProductCopyRecords,
   listSummaries: listProductCopySummaries,
   remove: removeProductCopyRecord,
 };

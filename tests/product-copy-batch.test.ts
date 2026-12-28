@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readProductCopyBatch, updateProductCopyBatch } from '../src/background/services/product-copy-batch-service.ts';
+import { SKU_PRICE_ACCOUNT_WARNING } from '../src/shared/product-collection-fields.ts';
 
-test('batch admission validates all links and preserves first-seen order across submissions', async t => {
+test('batch admission preserves order and permits retrying a saved item with a warning', async t => {
   const stored: Record<string, unknown> = {};
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
   t.after(() => {
@@ -26,4 +27,13 @@ test('batch admission validates all links and preserves first-seen order across 
   assert.ok(result.items.every(item => item.status === 'pending'));
   assert.equal(result.running, false);
   assert.equal(result.intervalMinutes, 3);
+
+  result.items[0] = { ...result.items[0], status: 'completed', copyId: 'taobao:20', warning: SKU_PRICE_ACCOUNT_WARNING };
+  result.items[1] = { ...result.items[1], status: 'completed', copyId: 'tmall:10' };
+  stored['productCopyBatch.v1'] = result;
+  const clean = await updateProductCopyBatch({ action: 'retry', key: '10' });
+  assert.equal(clean.items[1].status, 'completed');
+  const retried = await updateProductCopyBatch({ action: 'retry', key: '20' });
+  assert.equal(retried.items[0].status, 'pending');
+  assert.equal(retried.items[0].warning, undefined);
 });

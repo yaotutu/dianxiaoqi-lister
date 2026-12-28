@@ -6,7 +6,8 @@ import {
   readProductImageAndSkuReplayModel,
   readDetailImageAsset,
 } from '../src/content/taobao/adapters/product-detail-collection-adapter.ts';
-import { collectTaobaoProductSnapshotFromSources } from '../src/content/taobao/runtime/product-copy-workflow.ts';
+import { collectTaobaoProductSnapshotFromSources, collectWithSkuPriceRetry } from '../src/content/taobao/runtime/product-copy-workflow.ts';
+import { SKU_PRICE_ACCOUNT_WARNING } from '../src/shared/product-collection-fields.ts';
 
 const pageModel = {
   seller: {
@@ -135,6 +136,34 @@ const pageModel = {
     tel: '13800000000',
   },
 };
+
+test('warns about switching accounts only when an identified SKU remains without a price', async () => {
+  const url = 'https://item.taobao.com/item.htm?id=1010211244888';
+  const snapshot = buildTaobaoProductSnapshotFromPageModel({ pageModel, url });
+  const missing = buildTaobaoProductSnapshotFromPageModel({
+    url, pageModel: { ...pageModel, skuCore: { sku2info: {
+      ...pageModel.skuCore.sku2info, 'sku-white-1m': { price: { priceText: '  ' } },
+    } } },
+  });
+  const next = async () => {};
+  let reads = 0;
+  const recovered = await collectWithSkuPriceRetry(async () => reads++ === 0 ? missing : snapshot, next);
+  assert.equal(reads, 2);
+  assert.equal(recovered.sku.matrix[0].priceMoney, 312);
+  assert.equal(recovered.diagnostics.skuPriceMissingCount, undefined);
+
+  reads = 0;
+  const incomplete = await collectWithSkuPriceRetry(async () => { reads++; return missing; }, next);
+  assert.equal(reads, 2);
+  assert.equal(incomplete.diagnostics.skuPriceMissingCount, 1);
+  assert.deepEqual(incomplete.diagnostics.warnings, [SKU_PRICE_ACCOUNT_WARNING]);
+  assert.equal(incomplete.sku.matrix.length, 2);
+
+  for (const initial of [snapshot, { ...missing, sku: { ...missing.sku, matrix: [] } }]) {
+    const result = await collectWithSkuPriceRetry(async () => initial, async () => assert.fail('无需重读'));
+    assert.equal(result.diagnostics.skuPriceMissingCount, undefined);
+  }
+});
 
 test('maps Taobao ICE page model to a complete product copy snapshot', () => {
   const snapshot = buildTaobaoProductSnapshotFromPageModel({

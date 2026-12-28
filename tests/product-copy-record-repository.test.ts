@@ -4,11 +4,13 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { EXTENSION_DB_NAME, extensionDb } from '../src/background/db/extension-db.ts';
 import {
-  listProductCopyRecords,
+  getProductCopyRecord,
+  listLocalProductPage,
   listProductCopySummaries,
   removeProductCopyRecord,
   saveProductCopyRecord,
 } from '../src/background/store/product-copy-record-repository.ts';
+import { getLocalProductVersions } from '../src/background/store/local-product-detail.ts';
 import {
   getProductCopyCreatedProduct,
   listProductCopyCreatedProducts,
@@ -59,12 +61,12 @@ test('product copy records are saved, listed newest first, overwritten by platfo
   assert.equal(first.id, 'taobao:1010211244888');
   assert.equal(overwritten.id, first.id);
 
-  const listings = await listProductCopyRecords();
+  const { items: listings } = await listLocalProductPage({ page: 1 });
   assert.deepEqual(listings.map(item => item.title), ['另一个商品', '第二次采集']);
 
   await removeProductCopyRecord('taobao:1010211244888');
 
-  assert.deepEqual((await listProductCopyRecords()).map(item => item.id), ['taobao:222']);
+  assert.deepEqual((await listLocalProductPage({ page: 1 })).items.map(item => item.id), ['taobao:222']);
 });
 
 test('product copy summaries omit the full collection snapshot', async () => {
@@ -82,6 +84,46 @@ test('product copy summaries omit the full collection snapshot', async () => {
     updatedAt: summaries[0]!.updatedAt,
   }]);
   assert.equal('rawModel' in summaries[0]!, false);
+});
+
+test('migrates large local product snapshots and reads only one page of summaries', async () => {
+  await extensionDb.delete();
+  const previous = new Dexie(EXTENSION_DB_NAME);
+  previous.version(10).stores({ productLibraryRecords: 'id, updatedAt' });
+  await previous.open();
+  const rawModel = { data: 'x'.repeat(5 * 1024 * 1024) };
+  const records = Array.from({ length: 13 }, (_, index) => {
+    const id = `taobao:${index}`;
+    return { id, updatedAt: index, original: sampleListing({ id, title: `迁移商品 ${index}`, updatedAt: index, rawModel }) };
+  });
+  assert.ok(records.length * rawModel.data.length > 64 * 1024 * 1024);
+  await previous.table('productLibraryRecords').bulkAdd(records);
+  previous.close();
+  await extensionDb.open();
+
+  await saveProductCopyCreatedProduct({
+    accountId: 'shop-1', copyId: 'taobao:12', productId: '1234', listing: 0, uploadedImageCount: 1,
+  });
+  const rejectFullRecord = () => { throw new Error('列表不得读取完整商品'); };
+  extensionDb.productLibraryRecords.hook('reading', rejectFullRecord);
+  try {
+    const first = await listLocalProductPage({ page: 1 });
+    const second = await listLocalProductPage({ page: 2 });
+    assert.equal(first.total, 13);
+    assert.equal(first.items.length, 10);
+    assert.equal(first.items[0]?.id, 'taobao:12');
+    assert.deepEqual(first.items[0]?.draftAccountIds, ['shop-1']);
+    assert.ok(Buffer.byteLength(JSON.stringify(first)) < 12 * 1024);
+    assert.deepEqual(second.items.map(row => row.id), ['taobao:2', 'taobao:1', 'taobao:0']);
+    const searched = await listLocalProductPage({ page: 1, search: 'TAOBAO:12' });
+    assert.equal(searched.libraryCount, 13);
+    assert.deepEqual(searched.items.map(row => row.id), ['taobao:12']);
+    assert.equal((await listProductCopySummaries()).length, 13);
+  } finally {
+    extensionDb.productLibraryRecords.hook('reading').unsubscribe(rejectFullRecord);
+  }
+  assert.equal((await getLocalProductVersions('taobao:12')).current.rawModel, undefined);
+  assert.deepEqual((await getProductCopyRecord('taobao:12'))?.rawModel, rawModel);
 });
 
 test('created product records track completed product copies per account and copy id', async () => {
@@ -180,7 +222,7 @@ test('flags source category gaps on save and when reading previously collected p
   assert.ok(saved.missingFields.includes('sourceCategory'));
 
   await extensionDb.productLibraryRecords.put({ id: saved.id, updatedAt: saved.updatedAt, original: { ...saved, category: { source: { id: '200' } }, missingFields: [] } });
-  const [old] = await listProductCopyRecords();
+  const old = (await getProductCopyRecord(saved.id))!;
   assert.ok(old.missingFields.includes('sourceCategoryPath'));
   assert.ok(!old.missingFields.includes('sourceCategory'));
 });
@@ -386,7 +428,7 @@ test('retains previously read fields on a partial capture and removes deleted SK
 
 test('stores only the original and current edit and preserves them when collecting again', async () => {
   await resetDb();
-  const { editLocalProduct, getLocalProductVersions } = await import('../src/background/store/product-copy-record-repository.ts');
+  const { editLocalProduct } = await import('../src/background/store/product-copy-record-repository.ts');
   const original = await saveProductCopyRecord(sampleListing());
   await editLocalProduct(original.id, original.updatedAt, { ...original, title: '第一次编辑' });
   const first = await getLocalProductVersions(original.id);
@@ -396,6 +438,6 @@ test('stores only the original and current edit and preserves them when collecti
   const versions = await getLocalProductVersions(original.id);
   assert.equal(versions.original?.title, original.title);
   assert.equal(versions.current.title, '最终编辑版');
-  assert.equal((await listProductCopyRecords())[0]?.title, '最终编辑版');
+  assert.equal((await listLocalProductPage({ page: 1, search: '最终编辑' })).items[0]?.title, '最终编辑版');
   assert.equal(await extensionDb.productLibraryRecords.count(), 1);
 });

@@ -1,7 +1,7 @@
 import CollectionReportDialog from './CollectionReportDialog';
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
 import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Space, Spin, Table, Tag, Typography, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
 import type { ProductLibraryRow } from '../../shared/product-catalog';
@@ -18,13 +18,22 @@ interface Props {
   onGoPublishing?: () => void;
 }
 
+type UploadProduct = Pick<ProductLibraryRow, 'id' | 'title'>;
+type LibraryItem = ProductLibraryRow & { draftAccountIds?: string[] };
+
+async function readProductVersions(id: string, cloud: boolean) {
+  if (cloud) return extensionApi.productLibrary.versions(id);
+  const { getLocalProductVersions } = await import('../../background/store/local-product-detail');
+  return getLocalProductVersions(id);
+}
+
 /** 本地商品主工作台：浏览、预览、删除商品，并支持单品或勾选多品批量上传草稿箱。 */
 export default function ProductLibraryPage({ source, stores, onGoCollection, onGoStoreManagement, onGoPublishing }: Props) {
   const cloud = source === 'cloud';
   const title = cloud ? '云端商品' : '本地商品';
   const queryClient = useQueryClient();
-  const [uploadProducts, setUploadProducts] = useState<ProductLibraryRow[]>([]);
-  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [uploadProducts, setUploadProducts] = useState<UploadProduct[]>([]);
+  const [selectedProducts, setSelectedProducts] = useState<UploadProduct[]>([]);
   const [previewId, setPreviewId] = useState<string>();
   const [reportProduct, setReportProduct] = useState<{ id: string; title: string; collectedAt: number }>();
   const [showDiff, setShowDiff] = useState(false);
@@ -35,23 +44,36 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
     setDirty(false);
   }
   const [keyword, setKeyword] = useState('');
-  const [cloudSearch, setCloudSearch] = useState('');
+  const [search, setSearch] = useState('');
+  const [localPage, setLocalPage] = useState(1);
 
   useEffect(() => {
-    if (!cloud) return;
-    const timer = setTimeout(() => setCloudSearch(keyword.trim()), 300);
+    const timer = setTimeout(() => {
+      setSearch(keyword.trim());
+      setLocalPage(1);
+    }, 300);
     return () => clearTimeout(timer);
-  }, [cloud, keyword]);
+  }, [keyword]);
 
   const products = useQuery({
-    queryKey: queryKeys.productCopy.list,
-    queryFn: extensionApi.productCopy.list,
+    queryKey: queryKeys.productCopy.localPage(localPage, search),
+    queryFn: () => extensionApi.productLibrary.listLocal({ page: localPage, search }),
+    placeholderData: keepPreviousData,
     enabled: !cloud,
   });
 
+  useEffect(() => {
+    if (cloud) return;
+    const refresh = () => { void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.list }); };
+    const offCompletion = extensionApi.productCopy.onCompleted(refresh);
+    const offCurrentPage = extensionApi.productCopy.onCurrentPageSaved(refresh);
+    const offPublishing = extensionApi.productCopy.onPublishingRecordsChanged(refresh);
+    return () => { offCompletion(); offCurrentPage(); offPublishing(); };
+  }, [cloud, queryClient]);
+
   const cloudProducts = useInfiniteQuery({
-    queryKey: ['productCatalog', 'products', cloudSearch],
-    queryFn: ({ pageParam }) => extensionApi.productCatalog.list(pageParam, cloudSearch),
+    queryKey: ['productCatalog', 'products', search],
+    queryFn: ({ pageParam }) => extensionApi.productCatalog.list(pageParam, search),
     initialPageParam: '',
     getNextPageParam: page => page.nextCursor ?? undefined,
     enabled: cloud,
@@ -62,7 +84,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   const versionsKey = ['productLibrary', 'versions', cloud, previewId];
   const versions = useQuery({
     queryKey: versionsKey,
-    queryFn: () => extensionApi.productLibrary.versions(previewId!, cloud),
+    queryFn: () => readProductVersions(previewId!, cloud),
     enabled: Boolean(previewId),
     gcTime: 0,
     retry: false,
@@ -83,12 +105,13 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   const publishingProducts = useQuery({
     queryKey: queryKeys.productCopy.publishingProducts(),
     queryFn: () => extensionApi.productCopy.listPublishingProducts(),
+    enabled: cloud,
   });
 
   const removeMutation = useMutation({
     mutationFn: (copyId: string) => extensionApi.productCopy.remove(copyId),
     onSuccess: (_data, copyId) => {
-      setSelectedRowKeys(keys => keys.filter(key => key !== copyId));
+      setSelectedProducts(items => items.filter(item => item.id !== copyId));
       void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.list });
       void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
       message.success('已删除本地商品');
@@ -109,18 +132,13 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
     return map;
   }, [publishingProducts.data, storeNameById]);
 
-  const search = keyword.trim().toLowerCase();
   const currentQuery = cloud ? cloudProducts : products;
-  const records = cloud
+  const records: LibraryItem[] = cloud
     ? cloudProducts.isError ? [] : cloudProducts.data?.pages.flatMap(page => page.items) ?? []
-    : products.data ?? [];
-  const visibleRecords = cloud ? records : records.filter(item =>
-    item.title.toLowerCase().includes(search) || item.id.toLowerCase().includes(search),
-  );
-  const selectedProducts = records.filter(item => selectedRowKeys.includes(item.id));
+    : products.isPlaceholderData ? [] : products.data?.items ?? [];
 
   // 空库、初次加载和读取失败各自显示独立状态，避免出现一张不可操作的空表。
-  if (!cloud && (products.isPending || products.isError || records.length === 0)) {
+  if (!cloud && (products.isPending || products.isError || products.data?.libraryCount === 0)) {
     return <Card title="本地商品">
       {products.isError ? (
         <Alert showIcon type="error" title={products.error.message}
@@ -138,7 +156,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   return (
     <div className="workspace-page">
       <Card
-        title={cloud ? title : `${title}（${records.length}）`}
+        title={cloud ? title : `${title}（${products.data?.libraryCount ?? 0}）`}
         extra={(
           <Space wrap>
             <Button
@@ -156,26 +174,34 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
               value={keyword}
               onChange={event => {
                 setKeyword(event.target.value);
-                if (cloud) setSelectedRowKeys([]);
+                if (cloud) setSelectedProducts([]);
               }}
             />
           </Space>
         )}
       >
         {currentQuery.error && <Alert showIcon type="error" title={currentQuery.error.message} />}
-        <Table<ProductLibraryRow>
+        <Table<LibraryItem>
           rowKey="id"
           size="small"
-          loading={currentQuery.isPending || (cloud && keyword.trim() !== cloudSearch)}
-          dataSource={visibleRecords}
+          loading={currentQuery.isPending || keyword.trim() !== search || (!cloud && products.isPlaceholderData)}
+          dataSource={records}
           locale={{ emptyText: search ? '没有匹配的商品' : '暂无商品' }}
           tableLayout="auto"
           scroll={{ x: 1000 }}
-          pagination={{ pageSize: 10 }}
+          pagination={cloud ? { pageSize: 10 } : {
+            current: products.isPlaceholderData ? localPage : products.data?.page ?? localPage,
+            pageSize: products.data?.pageSize ?? 10,
+            total: products.data?.total ?? 0,
+            showSizeChanger: false,
+            onChange: setLocalPage,
+          }}
           rowSelection={{
             columnWidth: cloud ? 44 : undefined,
-            selectedRowKeys,
-            onChange: keys => setSelectedRowKeys(keys.map(String)),
+            selectedRowKeys: selectedProducts.map(item => item.id),
+            preserveSelectedRowKeys: true,
+            // 翻页继续保留勾选，只缓存上传弹窗需要的 ID 和标题。
+            onChange: (_keys, rows) => setSelectedProducts(rows.map(({ id, title }) => ({ id, title }))),
           }}
           columns={[
             {
@@ -200,7 +226,8 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
               title: '上架状态',
               width: 125,
               render: (_, item) => {
-                const stores = [...(createdStoresByCopyId.get(item.id) ?? [])];
+                const stores = cloud ? [...(createdStoresByCopyId.get(item.id) ?? [])]
+                  : [...new Set(item.draftAccountIds?.map(id => storeNameById.get(id) ?? id))];
                 return stores.length ? <Tag color="success" title={stores.join('、')}>已发 {stores.length} 家店</Tag> : <Tag>未上架</Tag>;
               },
             },
@@ -273,7 +300,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
             onDirty={setDirty} save={versions.data.canEdit ? async (content, updatedAt) => {
               await extensionApi.productLibrary.edit(preview.id, cloud, updatedAt, content);
               const latest = await queryClient.fetchQuery({
-                queryKey: versionsKey, queryFn: () => extensionApi.productLibrary.versions(preview.id, cloud), staleTime: 0,
+                queryKey: versionsKey, queryFn: () => readProductVersions(preview.id, cloud), staleTime: 0,
               });
               void queryClient.invalidateQueries({ queryKey: cloud ? ['productCatalog', 'products'] : queryKeys.productCopy.list });
               if (!cloud) void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });

@@ -1,7 +1,9 @@
-import { editableFields, parseEditableProduct } from '../../shared/editable-product.ts';
+import { parseEditableProduct } from '../../shared/editable-product.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
-import type { ProductCopyRecord, ProductCopySummary, TaobaoProductSkuMatrixItem } from '../../shared/types.ts';
-import { collectionFieldLabels } from '../../shared/product-collection-fields.ts';
+import Dexie from 'dexie';
+import type { LocalProductPageQuery, LocalProductPageResult } from '../../shared/product-catalog.ts';
+import type { ProductCopyRecord, ProductCopySummary } from '../../shared/types.ts';
+import { summarizeLocalProduct, withCollectionGaps } from '../db/product-library-index.ts';
 import { createCatalogSubmission, wakeCatalogSync } from '../services/product-catalog-sync.ts';
 import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
 import { extensionDb } from '../db/extension-db.ts';
@@ -10,34 +12,6 @@ const logger = createDiagnosticLogger({ domain: 'productCopy', component: 'catal
 
 function collectionId(listing: Pick<ProductCopyRecord, 'identity'>): string {
   return `${listing.identity.platform}:${listing.identity.itemId}`;
-}
-
-function hasSkuPrice(sku: TaobaoProductSkuMatrixItem): boolean {
-  return (typeof sku.priceMoney === 'number' && Number.isFinite(sku.priceMoney))
-    || /\d/u.test(sku.priceText);
-}
-
-function hasSkuStock(sku: TaobaoProductSkuMatrixItem): boolean {
-  return (typeof sku.quantity === 'number' && Number.isFinite(sku.quantity))
-    || /\d|无货|缺货|售罄/u.test(sku.stockText);
-}
-
-/** 在入库和读取旧记录时使用同一套采集缺项标准。 */
-function withCollectionGaps(listing: ProductCopyRecord): ProductCopyRecord {
-  const gaps = (listing.missingFields ?? []).filter(field => !Object.hasOwn(collectionFieldLabels, field));
-  const source = listing.category.source;
-  if (!source?.id?.trim()) gaps.push('sourceCategory');
-  else if (!source.path?.some(level => level.trim())) gaps.push('sourceCategoryPath');
-  if (!listing.title.trim()) gaps.push('title');
-  if (!listing.images.main.length) gaps.push('mainImages');
-  if (!listing.images.detail.length) gaps.push('detailImages');
-  if (!listing.params.length) gaps.push('productParams');
-  const skus = listing.sku.matrix;
-  if (!skus.length) gaps.push('skuMatrix');
-  if (skus.some(sku => !hasSkuPrice(sku))) gaps.push('skuPrice');
-  if (skus.some(sku => !hasSkuStock(sku))) gaps.push('skuStock');
-  if (!/\d/u.test(listing.price.rangeText) && !skus.some(hasSkuPrice)) gaps.push('price');
-  return { ...listing, missingFields: gaps };
 }
 
 /** 规格成员以明确读取成功的页面模型为准，缺项才沿用上一次的值。 */
@@ -97,6 +71,7 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
   const now = Date.now();
   const id = collectionId(input);
   const records = extensionDb.productLibraryRecords;
+  const summaries = extensionDb.productLibrarySummaries;
   const outbox = extensionDb.productCatalogOutbox;
   const save = async (sync: boolean) => {
     const row = await records.get(id);
@@ -108,11 +83,12 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
     const listing = withCollectionGaps(existing ? mergePreviousCollection(current, existing) : current);
     const task = sync ? createCatalogSubmission(listing) : null;
     await records.put({ id, updatedAt: listing.updatedAt, original: listing });
+    await summaries.put(summarizeLocalProduct(listing));
     if (task) await outbox.add(task);
     return { listing, task };
   };
   try {
-    const { listing, task } = await extensionDb.transaction('rw', records, outbox, () => save(true));
+    const { listing, task } = await extensionDb.transaction('rw', records, summaries, outbox, () => save(true));
     if (task) {
       await logger.info('采集已保存并加入云商品队列', { productId: id, taskId: task.taskId });
       wakeCatalogSync();
@@ -120,36 +96,48 @@ export async function saveProductCopyRecord(input: ProductCopyRecord): Promise<P
     return listing;
   } catch {
     // 同步队列不可用时，仍在独立事务内完成本地读改写。
-    const { listing } = await extensionDb.transaction('rw', records, () => save(false));
+    const { listing } = await extensionDb.transaction('rw', records, summaries, () => save(false));
     await logger.warn('采集已保存，未能加入云商品队列', { productId: id });
     return listing;
   }
 }
 
-export async function listProductCopyRecords(): Promise<ProductCopyRecord[]> {
-  const listings = await extensionDb.productLibraryRecords
-    .orderBy('updatedAt')
-    .reverse()
-    .toArray();
-  return listings.map(row => withCollectionGaps(row.edited ?? row.original));
+const LOCAL_PRODUCT_PAGE_SIZE = 10;
+
+export async function listLocalProductPage(query: LocalProductPageQuery): Promise<LocalProductPageResult> {
+  const summaries = extensionDb.productLibrarySummaries;
+  const publishing = extensionDb.productPublishingSummaries;
+  const search = query.search?.trim().toLowerCase();
+  return extensionDb.transaction('r', summaries, publishing, async () => {
+    const collection = summaries.orderBy('updatedAt');
+    const matching = search
+      ? collection.filter(row => row.title.toLowerCase().includes(search) || row.id.toLowerCase().includes(search))
+      : collection;
+    const libraryCount = await summaries.count();
+    const total = search ? await matching.clone().count() : libraryCount;
+    const requested = Number.isSafeInteger(query.page) ? query.page : 1;
+    const page = Math.min(Math.max(1, requested), Math.max(1, Math.ceil(total / LOCAL_PRODUCT_PAGE_SIZE)));
+    const offset = (page - 1) * LOCAL_PRODUCT_PAGE_SIZE;
+    // 筛选只扫描摘要；无关键词时直接从更新时间索引跳到当前页。
+    const rows = await matching.reverse().offset(offset).limit(LOCAL_PRODUCT_PAGE_SIZE).toArray();
+    const items = await Promise.all(rows.map(async row => {
+      const index = '[copyId+status+accountId]';
+      const keys = await Promise.all(['created', 'existing'].map(status =>
+        publishing.where(index).between([row.id, status, Dexie.minKey], [row.id, status, Dexie.maxKey]).uniqueKeys()));
+      const accounts = new Set<string>();
+      for (const key of keys.flat()) {
+        if (Array.isArray(key) && typeof key[2] === 'string') accounts.add(key[2]);
+      }
+      return { ...row, draftAccountIds: [...accounts] };
+    }));
+    return { items, total, libraryCount, page, pageSize: LOCAL_PRODUCT_PAGE_SIZE };
+  });
 }
 
-/**
- * 只返回商品筛选所需的摘要字段。
- *
- * 商品快照可能包含很大的页面模型和详情文本，上架记录页只需要标题与 ID，
- * 不能把完整快照通过 chrome.runtime.sendMessage 返回给 dashboard。
- */
+/** 上架记录的筛选项只从本地摘要表读取。 */
 export async function listProductCopySummaries(): Promise<ProductCopySummary[]> {
-  const rows = await extensionDb.productLibraryRecords
-    .orderBy('updatedAt')
-    .reverse()
-    .toArray();
-  return rows.map(row => ({
-    id: row.id,
-    title: (row.edited ?? row.original).title,
-    updatedAt: row.updatedAt,
-  }));
+  const rows = await extensionDb.productLibrarySummaries.orderBy('updatedAt').reverse().toArray();
+  return rows.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
 }
 
 export async function getProductCopyRecord(id: string): Promise<ProductCopyRecord | null> {
@@ -158,20 +146,19 @@ export async function getProductCopyRecord(id: string): Promise<ProductCopyRecor
 }
 
 export async function removeProductCopyRecord(id: string): Promise<void> {
-  await extensionDb.productLibraryRecords.delete(id);
-}
-
-export async function getLocalProductVersions(id: string) {
-  const row = await extensionDb.productLibraryRecords.get(id);
-  if (!row) throw new Error('本地商品不存在');
-  return { current: withCollectionGaps(row.edited ?? row.original),
-    original: row.edited ? editableFields(row.original) : undefined, canEdit: true };
+  const records = extensionDb.productLibraryRecords;
+  const summaries = extensionDb.productLibrarySummaries;
+  await extensionDb.transaction('rw', records, summaries, async () => {
+    await records.delete(id);
+    await summaries.delete(id);
+  });
 }
 
 export async function editLocalProduct(id: string, updatedAt: number, input: unknown) {
   const content = parseEditableProduct(input);
   const table = extensionDb.productLibraryRecords;
-  await extensionDb.transaction('rw', table, async () => {
+  const summaries = extensionDb.productLibrarySummaries;
+  await extensionDb.transaction('rw', table, summaries, async () => {
     const row = await table.get(id);
     if (!row) throw new Error('本地商品不存在');
     if (row.updatedAt !== updatedAt) throw new Error('商品已更新，请重新打开后编辑');
@@ -181,5 +168,6 @@ export async function editLocalProduct(id: string, updatedAt: number, input: unk
       images: { ...content.images, assets: row.original.images.assets.filter(asset => urls.has(asset.normalizedUrl)) },
     });
     await table.put({ ...row, edited, updatedAt: next });
+    await summaries.put(summarizeLocalProduct(edited));
   });
 }

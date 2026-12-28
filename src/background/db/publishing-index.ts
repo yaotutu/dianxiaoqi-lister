@@ -25,6 +25,17 @@ export function publishingRange(index: PublishingIndex, accountId?: string, copy
   return index.where('listKeys').between([scope, Dexie.minKey], [scope, Dexie.maxKey]);
 }
 
+/** 商品库只查当前商品成功或已存在的草稿店铺。使用索引键去重，避免读取流水正文。 */
+export async function listDraftAccountIds(index: PublishingIndex, copyId: string): Promise<string[]> {
+  const keys = await Promise.all(['created', 'existing'].map(status =>
+    index.where('[copyId+status+accountId]').between([copyId, status, Dexie.minKey], [copyId, status, Dexie.maxKey]).uniqueKeys()));
+  const accounts = new Set<string>();
+  for (const key of keys.flat()) {
+    if (Array.isArray(key) && typeof key[2] === 'string') accounts.add(key[2]);
+  }
+  return [...accounts];
+}
+
 function listKeys({ accountId, copyId, status, updatedAt, createdAt, id }: ProductPublishingSummary): ListKey[] {
   return [undefined, accountId].flatMap(shop =>
     [undefined, copyId].flatMap(product =>

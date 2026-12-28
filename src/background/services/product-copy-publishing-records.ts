@@ -4,16 +4,15 @@ import type {
   ProductPublishingAttempt,
   ProductPublishingPageQuery,
   ProductPublishingPageResult,
-  ProductPublishingProduct,
+  ProductPublishingProductOption,
   ProductPublishingRecord,
   ProductPublishingSummary,
   ProductPublishingTemplate,
   WxCategoryConversionRecord,
 } from '../../shared/types.ts';
 import { extensionDb } from '../db/extension-db.ts';
-import Dexie from 'dexie';
 import {
-  indexPublishingAttempt, interruptSummary, legacyAttempt, publishingRange,
+  indexPublishingAttempt, interruptSummary, legacyAttempt, listDraftAccountIds, publishingRange,
 } from '../db/publishing-index.ts';
 import { getProductCopyCreatedProduct } from '../store/product-copy-created-product-repository.ts';
 import { getProductCopyRecord } from '../store/product-copy-record-repository.ts';
@@ -142,35 +141,40 @@ export async function listPublishingRecords(query: ProductPublishingPageQuery): 
   });
 }
 
-/** 商品下拉框与店铺标记只遍历唯一的店铺商品组合。 */
-export async function listPublishingProducts(accountId?: string): Promise<ProductPublishingProduct[]> {
+const PRODUCT_OPTION_LIMIT = 20;
+
+/** 云端商品库只查当前表格页的店铺标记。 */
+export async function getPublishingDraftStores(copyIds: string[]): Promise<Record<string, string[]>> {
   const index = extensionDb.productPublishingSummaries;
-  const groupIndex = '[accountId+copyId]';
-  return extensionDb.transaction('r', index, async () => {
-    const groups = accountId
-      ? index.where(groupIndex).between([accountId, Dexie.minKey], [accountId, Dexie.maxKey])
-      : index.orderBy(groupIndex);
-    const products = new Map<string, ProductPublishingProduct & { updatedAt: number }>();
-    for (const key of await groups.uniqueKeys()) {
-      if (!Array.isArray(key)) continue;
-      const [shopId, copyId] = key;
-      if (typeof shopId !== 'string' || typeof copyId !== 'string') continue;
-      const latest = (await publishingRange(index, shopId, copyId).reverse().first())!;
-      let product = products.get(copyId);
-      if (!product) {
-        product = { copyId, title: latest.title, updatedAt: latest.updatedAt, draftAccountIds: [] };
-        products.set(copyId, product);
-      } else if (latest.updatedAt > product.updatedAt) {
-        product.title = latest.title;
-        product.updatedAt = latest.updatedAt;
-      }
-      if (await publishingRange(index, shopId, copyId, 'created').limit(1).count() ||
-          await publishingRange(index, shopId, copyId, 'existing').limit(1).count()) {
-        product.draftAccountIds.push(shopId);
-      }
+  return extensionDb.transaction('r', index, async () => Object.fromEntries(await Promise.all(
+    [...new Set(copyIds)].map(async id => [id, await listDraftAccountIds(index, id)] as const),
+  )));
+}
+
+/** 从本地商品摘要和指定店铺的历史中搜索，只返回少量去重的候选项。 */
+export async function searchPublishingProducts(search: string, accountId?: string): Promise<ProductPublishingProductOption[]> {
+  const local = extensionDb.productLibrarySummaries;
+  const publishing = extensionDb.productPublishingSummaries;
+  const keyword = search.trim().toLowerCase();
+  const matches = (id: string, title: string) => id.toLowerCase().includes(keyword) || title.toLowerCase().includes(keyword);
+  return extensionDb.transaction('r', local, publishing, async () => {
+    const products = await local.orderBy('updatedAt').reverse().filter(row => matches(row.id, row.title))
+      .limit(PRODUCT_OPTION_LIMIT).toArray();
+    const seen = new Set<string>();
+    const history = await publishingRange(publishing, accountId).reverse().filter(row => {
+      if (seen.has(row.copyId) || !matches(row.copyId, row.title)) return false;
+      seen.add(row.copyId);
+      return true;
+    }).limit(PRODUCT_OPTION_LIMIT).toArray();
+    const options = [...products.map(row => ({ copyId: row.id, title: row.title, updatedAt: row.updatedAt })),
+      ...history.map(row => ({ copyId: row.copyId, title: row.title, updatedAt: row.updatedAt }))];
+    options.sort((left, right) => right.updatedAt - left.updatedAt);
+    const byId = new Map<string, ProductPublishingProductOption>();
+    for (const { copyId, title } of options) {
+      if (!byId.has(copyId)) byId.set(copyId, { copyId, title });
+      if (byId.size === PRODUCT_OPTION_LIMIT) break;
     }
-    return [...products.values()].sort((left, right) => right.updatedAt - left.updatedAt)
-      .map(({ copyId, title, draftAccountIds }) => ({ copyId, title, draftAccountIds }));
+    return [...byId.values()];
   });
 }
 

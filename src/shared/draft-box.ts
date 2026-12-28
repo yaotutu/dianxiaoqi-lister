@@ -23,7 +23,10 @@ export interface DraftBoxRow {
 export interface DraftBoxListResult {
   rows: DraftBoxRow[];
   failedReads: number;
+  nextCursor: string | null;
 }
+
+export const DRAFT_BOX_PAGE_SIZE = 15;
 
 export interface DraftBoxDeleteItem {
   productId: string;

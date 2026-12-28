@@ -3,6 +3,7 @@ import { CURRENT_STORAGE_VERSION } from './core';
 import { DEFAULT_NOTIFICATION_PREFERENCE, normalizeNotificationPreference } from '../../shared/notification';
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings } from '../../shared/settings';
 import { extensionDb } from '../db/extension-db.ts';
+import { LEGACY_COLLECTION_QUEUE_KEY, migrateProductCopyBatch } from './product-copy-batch-repository.ts';
 
 type RawStore = Partial<StoreSchema> & Record<string, unknown>;
 type Migration = (store: RawStore) => RawStore;
@@ -158,6 +159,9 @@ const migrations: Record<number, Migration> = {
       storageVersion: 16,
     };
   },
+  17(store) {
+    return { ...store, storageVersion: 17 };
+  },
 };
 
 const LEGACY_BUSINESS_KEYS = [
@@ -193,7 +197,10 @@ export async function migrateStore(): Promise<void> {
     version = nextVersion;
   }
 
-  await chrome.storage.local.set(nextStore);
+  // 队列独立迁移，通用存储更新不写回已经迁出的旧键。
+  const { [LEGACY_COLLECTION_QUEUE_KEY]: _legacyQueue, ...currentStore } = nextStore;
+  await migrateProductCopyBatch();
+  await chrome.storage.local.set(currentStore);
   const localStorage = chrome.storage.local as typeof chrome.storage.local & {
     remove(keys: string | string[]): Promise<void>;
   };

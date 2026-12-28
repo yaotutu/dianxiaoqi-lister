@@ -11,6 +11,8 @@ import type { NotificationPreference } from '../../shared/notification';
 import type { AppSettings } from '../../shared/settings';
 import type {
   Config,
+  ProductCopyBatch,
+  ProductCopyBatchItem,
   ProductCopyCreatedProductRecord,
   ProductCopyDefaultSettings,
   ProductPublishingAttempt,
@@ -100,6 +102,9 @@ export interface AccountSyncStateRecord {
 /** 独立版店小七上货扩展（dianxiaoqi-lister）使用的 IndexedDB 数据库名。 */
 export const EXTENSION_DB_NAME = 'dianxiaoqi-lister';
 
+export type StoredCollectionQueue = Omit<ProductCopyBatch, 'items'> & { id: 'current' };
+export type StoredCollectionQueueItem = ProductCopyBatchItem & { position: number };
+
 export class ExtensionDb extends Dexie {
   accounts!: Table<AccountRecord, string>;
   orders!: Table<OrderRecord, [string, string]>;
@@ -108,6 +113,8 @@ export class ExtensionDb extends Dexie {
   accountSyncStates!: Table<AccountSyncStateRecord, string>;
   productLibraryRecords!: Table<StoredLocalProduct, string>;
   productLibrarySummaries!: Table<ProductLibraryRow, string>;
+  productCopyBatchState!: Table<StoredCollectionQueue, string>;
+  productCopyBatchItems!: Table<StoredCollectionQueueItem, string>;
   productCopyCreatedProducts!: Table<ProductCopyCreatedProductRecord, string>;
   productPublishingAttempts!: Table<ProductPublishingAttempt, string>;
   productPublishingSummaries!: PublishingIndex;
@@ -158,6 +165,10 @@ export class ExtensionDb extends Dexie {
       productLibrarySummaries: 'id, updatedAt',
       productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId], [copyId+status+accountId]',
     }).upgrade(upgradeLocalProductSummaries);
+    this.version(12).stores({
+      productCopyBatchState: 'id',
+      productCopyBatchItems: 'key, &position, [status+position]',
+    });
   }
 }
 

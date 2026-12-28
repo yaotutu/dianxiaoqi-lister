@@ -13,7 +13,6 @@ import type {
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
   ProductCopyCollectionReceipt,
-  ProductCopySummary,
   ProductCopyStoreUploadProgress,
   ProductPublishingTemplate,
   ProductPublishingPageQuery,
@@ -92,7 +91,7 @@ function onRuntimeEvent<T>(event: string, callback: (payload: T) => void): () =>
 
 export const extensionApi = {
   draftBox: {
-    list: (accountId: string, filter: DraftBoxFilter) => invoke('draftBox:list', accountId, filter),
+    list: (accountId: string, filter: DraftBoxFilter, cursor: string) => invoke('draftBox:list', accountId, filter, cursor),
     delete: (accountId: string, ids: string[]) => invoke('draftBox:delete', accountId, ids),
   },
   productAudit: {
@@ -138,22 +137,19 @@ export const extensionApi = {
     reportAvailability: (id: string, collectedAt: number) => invoke('productLibrary:reportAvailability', id, collectedAt),
     submitReport: (input: CollectionReportInput) => invoke('productLibrary:submitReport', input),
     previewImage: (url: string, cloud: boolean, hash?: string) => invoke('productLibrary:previewImage', url, cloud, hash),
-    versions: (id: string) => invoke('productLibrary:versions', id),
-    edit: (id: string, cloud: boolean, updatedAt: number, content: EditableProduct) =>
-      invoke('productLibrary:edit', id, cloud, updatedAt, content),
+    edit: (id: string, updatedAt: number, content: EditableProduct) => invoke('productLibrary:edit', id, updatedAt, content),
   },
   productCatalog: {
     access: () => invoke('productCatalog:access'),
-    get: (id: string) => invoke('productCatalog:get', id),
     list: (after?: string, search?: string) => invoke('productCatalog:list', after, search),
     import: (id: string) => invoke('productCatalog:import', id),
   },
   productCopy: {
-    getBatch: () => invoke('productCopy:getBatch'),
+    getBatch: (page: number) => invoke('productCopy:getBatch', page),
     updateBatch: (command: import('./types').ProductCopyBatchCommand) => invoke('productCopy:updateBatch', command),
+    onBatchChanged: (callback: () => void) => onRuntimeEvent('productCopy:batchChanged', callback),
     publication: (accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction): Promise<ProductCopyPublication> =>
       invoke('productCopy:publication', accountId, copyId, productId, action),
-    listSummaries: (): Promise<ProductCopySummary[]> => invoke('productCopy:listSummaries'),
     remove: (copyId: string): Promise<void> => invoke('productCopy:remove', copyId),
     getDraftParameterOptions: (accountId: string): Promise<ProductCopyDraftParameterOptions> =>
       invoke('productCopy:getDraftParameterOptions', accountId),
@@ -198,7 +194,8 @@ export const extensionApi = {
       invoke('productCopy:listPublishingFreightTemplates', accountId),
     listPublishingRecords: (query: ProductPublishingPageQuery) => invoke('productCopy:listPublishingRecords', query),
     getPublishingRecord: (id: string) => invoke('productCopy:getPublishingRecord', id),
-    listPublishingProducts: (accountId?: string) => invoke('productCopy:listPublishingProducts', accountId),
+    searchPublishingProducts: (search: string, accountId?: string) => invoke('productCopy:searchPublishingProducts', search, accountId),
+    getPublishingDraftStores: (copyIds: string[]) => invoke('productCopy:getPublishingDraftStores', copyIds),
     onPublishingRecordsChanged: (callback: () => void) =>
       onRuntimeEvent('productCopy:publishingRecordsChanged', callback),
     uploadToStore: (

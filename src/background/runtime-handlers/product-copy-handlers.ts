@@ -2,14 +2,15 @@ import { collectionReportAvailability, submitCollectionReport } from '../service
 import type { CollectionReportInput } from '../../shared/collection-report.ts';
 import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
 import { editLocalProduct, listLocalProductPage } from '../store/product-copy-record-repository.ts';
-import type { LocalProductPageQuery } from '../../shared/product-catalog.ts';
+import { CLOUD_PRODUCT_PAGE_SIZE, type LocalProductPageQuery } from '../../shared/product-catalog.ts';
 import type { CollectionSnapshotInput, CollectionSnapshotSegment } from '../../shared/collection-snapshot-transfer.ts';
 import { discardCollectionSnapshot, stageCollectionSnapshot, takeCollectionSnapshot } from '../services/collection-snapshot-transfer.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
-import { checkCloudProductAccess, editCloudProduct, getCloudProductVersions, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
-import { getPublishingRecord, listPublishingProducts, listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
+import { checkCloudProductAccess, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
+import { getPublishingDraftStores, getPublishingRecord, searchPublishingProducts, listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
-import { readProductCopyBatch, updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
+import { updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
+import { readProductCopyBatchPage } from '../store/product-copy-batch-repository.ts';
 import { getProductCopyCategoryReuse } from '../services/product-copy-reuse-service.ts';
 import type {
   CreatePreparedWxDraftBoxProductInput,
@@ -106,7 +107,7 @@ export function createProductCopyRuntimeHandlers(
     async 'shopCollection:finish'([taskId]) {
       if (typeof taskId === 'string') finishShopCollection(taskId);
     },
-    async 'productCopy:getBatch'() { return readProductCopyBatch(); },
+    async 'productCopy:getBatch'([page]) { return readProductCopyBatchPage(page as number); },
     async 'productCopy:updateBatch'([command]) {
       return updateProductCopyBatch(command as import('../../shared/types.ts').ProductCopyBatchCommand);
     },
@@ -145,8 +146,16 @@ export function createProductCopyRuntimeHandlers(
     async 'productCopy:getPublishingRecord'([id]) {
       return typeof id === 'string' ? getPublishingRecord(id) : null;
     },
-    async 'productCopy:listPublishingProducts'([accountId]) {
-      return listPublishingProducts(typeof accountId === 'string' ? accountId : undefined);
+    async 'productCopy:searchPublishingProducts'([search, accountId]) {
+      return searchPublishingProducts(typeof search === 'string' ? search.slice(0, 512) : '',
+        typeof accountId === 'string' ? accountId : undefined);
+    },
+    async 'productCopy:getPublishingDraftStores'([ids]) {
+      if (!Array.isArray(ids) || ids.length > CLOUD_PRODUCT_PAGE_SIZE ||
+        !ids.every(id => typeof id === 'string' && /^(taobao|tmall):\d{1,32}$/u.test(id))) {
+        throw new Error('商品上架标记分页参数无效');
+      }
+      return getPublishingDraftStores(ids);
     },
     async 'productCopy:publication'([accountId, copyId, productId, action]) {
       if (typeof accountId !== 'string' || !accountId || typeof copyId !== 'string' || !copyId || typeof productId !== 'string' || !/^\d+$/u.test(productId)) {
@@ -176,20 +185,12 @@ export function createProductCopyRuntimeHandlers(
       const { page, search } = input as LocalProductPageQuery;
       return listLocalProductPage({ page, search: typeof search === 'string' ? search.slice(0, 512) : undefined });
     },
-    async 'productLibrary:versions'([id]) {
-      if (typeof id !== 'string') throw new Error('商品参数无效');
-      return getCloudProductVersions(id);
-    },
-    async 'productLibrary:edit'([id, cloud, updatedAt, content]) {
-      if (typeof id !== 'string' || typeof cloud !== 'boolean' || typeof updatedAt !== 'number') throw new Error('商品参数无效');
-      await (cloud ? editCloudProduct : editLocalProduct)(id, updatedAt, content);
+    async 'productLibrary:edit'([id, updatedAt, content]) {
+      if (typeof id !== 'string' || typeof updatedAt !== 'number') throw new Error('商品参数无效');
+      await editLocalProduct(id, updatedAt, content);
     },
     async 'productCatalog:access'() {
       return checkCloudProductAccess();
-    },
-    async 'productCatalog:get'([id]) {
-      if (typeof id !== 'string') throw new Error('云端商品 ID 无效');
-      return getCloudProduct(id);
     },
     async 'productCatalog:list'([after, search]) {
       return listSharedProducts(typeof after === 'string' ? after : undefined, typeof search === 'string' ? search : undefined);
@@ -197,9 +198,6 @@ export function createProductCopyRuntimeHandlers(
     async 'productCatalog:import'([id]) {
       if (typeof id !== 'string') throw new Error('共享商品 ID 无效');
       await importSharedProduct(id);
-    },
-    async 'productCopy:listSummaries'() {
-      return productCopyRecordStore.listSummaries();
     },
     async 'productCopy:remove'(args) {
       await productCopyRecordStore.remove(args[0] as string);

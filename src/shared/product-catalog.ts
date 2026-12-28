@@ -28,6 +28,9 @@ export interface ProductCatalogPageResult {
   nextCursor: string | null;
 }
 
+/** 云端商品表一次只显示这一页数量的商品，上架店铺也按相同范围查询。 */
+export const CLOUD_PRODUCT_PAGE_SIZE = 10;
+
 export interface ProductCatalogSubmission {
   taskId: string;
   snapshot: CatalogSnapshot;

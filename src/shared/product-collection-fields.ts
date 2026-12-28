@@ -14,3 +14,6 @@ export const collectionFieldLabels: Record<string, string> = {
 
 /** 页面给出了具体规格，重读后仍未给出价格时显示。 */
 export const SKU_PRICE_ACCOUNT_WARNING = '疑似账号问题，请切换账号后重试。';
+
+/** 一次提交的链接远小于扩展消息上限；多批可继续追加到同一个采集队列。 */
+export const COLLECTION_QUEUE_LINKS_LIMIT = 1024 * 1024;

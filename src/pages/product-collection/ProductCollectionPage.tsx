@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
-import { SKU_PRICE_ACCOUNT_WARNING } from '../../shared/product-collection-fields';
-import type { ProductCopyBatchCommand, ProductCopyBatchItem } from '../../shared/types';
+import { COLLECTION_QUEUE_LINKS_LIMIT, SKU_PRICE_ACCOUNT_WARNING } from '../../shared/product-collection-fields';
+import type { ProductCopyBatchCommand, ProductCopyBatchPage } from '../../shared/types';
 
-const batchKey = ['productCopy', 'batch'] as const;
 const statusLabels = { pending: '待采集', collecting: '采集中', completed: '已保存', failed: '失败' };
 
 interface ProductCollectionPageProps {
@@ -26,19 +25,27 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
   const [batchForm] = Form.useForm<{ links: string; intervalMinutes: number }>();
   const [singleStatus, setSingleStatus] = useState<SingleCollectStatus | null>(null);
   const [singleBusy, setSingleBusy] = useState(false);
+  const [batchPage, setBatchPage] = useState(1);
 
-  const batch = useQuery({ queryKey: batchKey, queryFn: extensionApi.productCopy.getBatch, refetchInterval: 2000 });
+  const batch = useQuery({
+    queryKey: queryKeys.productCopy.batchPage(batchPage),
+    queryFn: () => extensionApi.productCopy.getBatch(batchPage),
+    placeholderData: keepPreviousData,
+  });
   const command = useMutation({
     mutationFn: extensionApi.productCopy.updateBatch,
-    onSuccess: (state, input) => {
-      client.setQueryData(batchKey, state);
+    onSuccess: (_result, input) => {
       if (input.action === 'add') batchForm.resetFields(['links']);
-      void client.invalidateQueries({ queryKey: batchKey });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.batch });
     },
   });
   const send = (input: ProductCopyBatchCommand) => command.mutate(input);
   const state = batch.data;
   const savedInterval = state?.intervalMinutes;
+
+  useEffect(() => extensionApi.productCopy.onBatchChanged(() => {
+    void client.invalidateQueries({ queryKey: queryKeys.productCopy.batch });
+  }), [client]);
 
   useEffect(() => {
     if (savedInterval !== undefined && !batchForm.isFieldTouched('intervalMinutes')) {
@@ -55,7 +62,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         warning: record.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : undefined,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
-      void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.publishingProductOptions });
     });
     const offCurrentSaved = extensionApi.productCopy.onCurrentPageSaved(record => {
       setSingleBusy(false);
@@ -65,7 +72,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         warning: record.skuPriceMissingCount ? SKU_PRICE_ACCOUNT_WARNING : undefined,
       });
       void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
-      void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
+      void client.invalidateQueries({ queryKey: queryKeys.productCopy.publishingProductOptions });
     });
     const offFailed = extensionApi.productCopy.onFailed(payload => {
       setSingleBusy(false);
@@ -98,7 +105,7 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
       if (session.status === 'completed') {
         setSingleBusy(false);
         void client.invalidateQueries({ queryKey: queryKeys.productCopy.list });
-        void client.invalidateQueries({ queryKey: queryKeys.productCopy.summaries });
+        void client.invalidateQueries({ queryKey: queryKeys.productCopy.publishingProductOptions });
       } else if (session.status === 'waiting-user-verification') {
         setSingleStatus({
           type: 'warning',
@@ -157,7 +164,8 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
           { key: 'batch', label: '批量链接', forceRender: true, children: (
             <Form form={batchForm} layout="vertical" initialValues={{ intervalMinutes: state?.intervalMinutes ?? 2 }}
               onFinish={values => send({ action: 'add', ...values })}>
-              <Form.Item name="links" label="淘宝 / 天猫商品链接（每行一个）" rules={[{ required: true, whitespace: true }]}>
+              <Form.Item name="links" label="淘宝 / 天猫商品链接（每行一个）"
+                rules={[{ required: true, whitespace: true }, { max: COLLECTION_QUEUE_LINKS_LIMIT, message: '链接太多，请分批加入队列' }]}>
                 <Input.TextArea rows={4} placeholder="每行粘贴一个商品详情链接，相同商品只入队一次" />
               </Form.Item>
               <Form.Item name="intervalMinutes" label="采集间隔（分钟）" rules={[{ required: true }]}>
@@ -169,15 +177,21 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         ]} />
       </Card>
       <Card title="采集队列" extra={(
-        <Button loading={command.isPending} disabled={!state?.running && !state?.items.some(item => item.status === 'pending' || item.status === 'collecting')}
+        <Button loading={command.isPending} disabled={!state?.running && !state?.hasWork}
           onClick={() => send({ action: state?.running ? 'pause' : 'resume' })}>
           {state?.running ? '暂停队列' : '开始 / 继续采集'}
         </Button>
       )}>
         {state?.pauseReason && <Alert showIcon type="warning" title={state.pauseReason} />}
         {(command.error || batch.error) && <Alert showIcon type="error" title={(command.error || batch.error)?.message} />}
-        <Table<ProductCopyBatchItem> rowKey="key" size="small" loading={batch.isPending} dataSource={state?.items ?? []}
-          tableLayout="fixed" scroll={{ x: 760 }} pagination={{ pageSize: 10 }} columns={[
+        <Table<ProductCopyBatchPage['items'][number]> rowKey="key" size="small" loading={batch.isPending || batch.isPlaceholderData}
+          dataSource={batch.isPlaceholderData ? [] : state?.items ?? []} tableLayout="fixed" scroll={{ x: 760 }} pagination={{
+            current: batch.isPlaceholderData ? batchPage : state?.page ?? batchPage,
+            pageSize: state?.pageSize ?? 10,
+            total: state?.total ?? 0,
+            showSizeChanger: false,
+            onChange: setBatchPage,
+          }} columns={[
             { title: '商品链接', dataIndex: 'url', ellipsis: true },
             { title: '状态', width: 100, render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
             { title: '结果说明', width: 290, ellipsis: true, render: (_, item) => item.error || item.warning || '—' },

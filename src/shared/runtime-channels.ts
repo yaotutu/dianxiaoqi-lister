@@ -1,5 +1,5 @@
 import type { CollectionReportInput } from './collection-report.ts';
-import type { EditableProduct, ProductVersions } from './editable-product.ts';
+import type { EditableProduct } from './editable-product.ts';
 import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
@@ -21,13 +21,11 @@ import type {
   ProductCopyDefaultSettings,
   ProductCopyDefaultSettingsPatch,
   ProductCopyDraftParameterOptions,
-  ProductCopyRecord,
   ProductCopyCollectionReceipt,
-  ProductCopySummary,
   ProductPublishingRecord,
   ProductPublishingPageQuery,
   ProductPublishingPageResult,
-  ProductPublishingProduct,
+  ProductPublishingProductOption,
   ProductPublishingTemplate,
   ProductCopyFreightTemplateOption,
   ProductCopyStoreUploadResult,
@@ -77,7 +75,7 @@ export interface RuntimeChannels {
   'productSources:remove': { args: [accountId: string, productId: string, sourceId: string]; result: ProductSourceBinding };
   'products:getQrcode': { args: [accountId: string, productId: string]; result: ProductQrcodeResult };
 
-  'draftBox:list': { args: [accountId: string, filter: DraftBoxFilter]; result: DraftBoxListResult };
+  'draftBox:list': { args: [accountId: string, filter: DraftBoxFilter, cursor: string]; result: DraftBoxListResult };
   'draftBox:delete': { args: [accountId: string, ids: string[]]; result: DraftBoxDeleteItem[] };
   'productAudit:check': { args: [accountId: string, runId: string, productId: string]; result: void };
   'productAudit:quota': { args: [accountId: string]; result: import('./types').QuotaResult };
@@ -85,21 +83,18 @@ export interface RuntimeChannels {
   'productAudit:runManual': { args: [accountId: string, deleteFailedDrafts?: boolean]; result: string };
   'productAudit:stop': { args: [accountId: string, runId: string]; result: void };
   'productCopy:publication': { args: [accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction]; result: ProductCopyPublication };
-  'productCopy:getBatch': { args: []; result: import('./types.ts').ProductCopyBatch };
-  'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: import('./types.ts').ProductCopyBatch };
+  'productCopy:getBatch': { args: [page: number]; result: import('./types.ts').ProductCopyBatchPage };
+  'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: void };
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
   'productLibrary:previewImage': { args: [url: string, cloud: boolean, hash?: string]; result: string | null };
   'productLibrary:reportAvailability': { args: [id: string, collectedAt: number]; result: { pageBytes: number; pageStatus?: string } };
   'productLibrary:submitReport': { args: [input: CollectionReportInput]; result: string };
   'productLibrary:listLocal': { args: [query: LocalProductPageQuery]; result: LocalProductPageResult };
-  'productLibrary:versions': { args: [id: string]; result: ProductVersions };
-  'productLibrary:edit': { args: [id: string, cloud: boolean, updatedAt: number, content: EditableProduct]; result: void };
+  'productLibrary:edit': { args: [id: string, updatedAt: number, content: EditableProduct]; result: void };
   'productCatalog:access': { args: []; result: boolean };
-  'productCatalog:get': { args: [id: string]; result: ProductCopyRecord };
   'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };
   'productCatalog:import': { args: [id: string]; result: void };
-  'productCopy:listSummaries': { args: []; result: ProductCopySummary[] };
   'productCopy:remove': { args: [copyId: string]; result: void };
   'productCopy:getDraftParameterOptions': { args: [accountId: string]; result: ProductCopyDraftParameterOptions };
   'productCopy:getCategoryReuse': { args: [copyId: string]; result: import('./types.ts').ProductCopyCategoryReuse };
@@ -109,7 +104,8 @@ export interface RuntimeChannels {
   'productCopy:listPublishingFreightTemplates': { args: [accountId: string]; result: ProductCopyFreightTemplateOption[] };
   'productCopy:listPublishingRecords': { args: [query: ProductPublishingPageQuery]; result: ProductPublishingPageResult };
   'productCopy:getPublishingRecord': { args: [id: string]; result: ProductPublishingRecord | null };
-  'productCopy:listPublishingProducts': { args: [accountId?: string]; result: ProductPublishingProduct[] };
+  'productCopy:searchPublishingProducts': { args: [search: string, accountId?: string]; result: ProductPublishingProductOption[] };
+  'productCopy:getPublishingDraftStores': { args: [copyIds: string[]]; result: Record<string, string[]> };
   'productCopy:listCreatedProducts': { args: [accountId: string]; result: ProductCopyCreatedProductRecord[] },
   'productCopy:getCreatedProduct': { args: [accountId: string, copyId: string]; result: ProductCopyCreatedProductRecord | null };
   'productCopy:getDefaultSettings': { args: [accountId: string]; result: ProductCopyDefaultSettings };

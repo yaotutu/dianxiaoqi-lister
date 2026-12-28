@@ -552,13 +552,6 @@ export interface ProductCopyCollectionReceipt {
   skuPriceMissingCount?: number;
 }
 
-/** 上架记录筛选使用的轻量商品摘要，避免把完整采集快照跨扩展 IPC 传输。 */
-export interface ProductCopySummary {
-  id: string;
-  title: string;
-  updatedAt: number;
-}
-
 export interface ProductCopyCreatedProductRecord {
   publication?: ProductCopyPublication;
   /** 旧记录没有核对证据，只能查询发布状态，不能直接提审。 */
@@ -664,10 +657,9 @@ export interface ProductPublishingPageResult {
   hasRunning: boolean;
 }
 
-export interface ProductPublishingProduct {
+export interface ProductPublishingProductOption {
   copyId: string;
   title: string;
-  draftAccountIds: string[];
 }
 
 export interface ProductCopyBatchItem {
@@ -686,6 +678,14 @@ export interface ProductCopyBatch {
   intervalMinutes: number;
   nextAt: number;
   pauseReason?: string;
+}
+
+export interface ProductCopyBatchPage extends Omit<ProductCopyBatch, 'items'> {
+  items: Pick<ProductCopyBatchItem, 'key' | 'url' | 'status' | 'error' | 'warning'>[];
+  page: number;
+  pageSize: number;
+  total: number;
+  hasWork: boolean;
 }
 
 export type ProductCopyBatchCommand =

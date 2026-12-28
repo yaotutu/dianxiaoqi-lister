@@ -6,10 +6,10 @@ import { EXTENSION_DB_NAME, extensionDb } from '../src/background/db/extension-d
 import {
   getProductCopyRecord,
   listLocalProductPage,
-  listProductCopySummaries,
   removeProductCopyRecord,
   saveProductCopyRecord,
 } from '../src/background/store/product-copy-record-repository.ts';
+import { getPublishingDraftStores, searchPublishingProducts } from '../src/background/services/product-copy-publishing-records.ts';
 import { getLocalProductVersions } from '../src/background/store/local-product-detail.ts';
 import {
   getProductCopyCreatedProduct,
@@ -76,14 +76,24 @@ test('product copy summaries omit the full collection snapshot', async () => {
     title: '摘要商品',
   }));
 
-  const summaries = await listProductCopySummaries();
+  const summaries = await searchPublishingProducts('摘要');
 
   assert.deepEqual(summaries, [{
-    id: 'taobao:1010211244888',
+    copyId: 'taobao:1010211244888',
     title: '摘要商品',
-    updatedAt: summaries[0]!.updatedAt,
   }]);
   assert.equal('rawModel' in summaries[0]!, false);
+});
+
+test('publishing search caps the candidate list while matching older products by ID or title', async () => {
+  await resetDb();
+  await extensionDb.productLibrarySummaries.bulkAdd(Array.from({ length: 35 }, (_, index) => ({
+    id: `taobao:${1000 + index}`, title: index ? `商品 ${index}` : '早期 KEYBOARD 商品',
+    updatedAt: index, collectedAt: index, missingFields: [],
+  })));
+  assert.equal((await searchPublishingProducts('商品')).length, 20);
+  assert.deepEqual(await searchPublishingProducts('KEYboard'), [{ copyId: 'taobao:1000', title: '早期 KEYBOARD 商品' }]);
+  assert.deepEqual(await searchPublishingProducts('TAOBAO:1000'), [{ copyId: 'taobao:1000', title: '早期 KEYBOARD 商品' }]);
 });
 
 test('migrates large local product snapshots and reads only one page of summaries', async () => {
@@ -118,7 +128,7 @@ test('migrates large local product snapshots and reads only one page of summarie
     const searched = await listLocalProductPage({ page: 1, search: 'TAOBAO:12' });
     assert.equal(searched.libraryCount, 13);
     assert.deepEqual(searched.items.map(row => row.id), ['taobao:12']);
-    assert.equal((await listProductCopySummaries()).length, 13);
+    assert.equal((await searchPublishingProducts('迁移商品')).length, 13);
   } finally {
     extensionDb.productLibraryRecords.hook('reading').unsubscribe(rejectFullRecord);
   }
@@ -280,7 +290,7 @@ test('continues a legacy draft timeline through publication and deletion', async
 });
 
 test('upgrades old history and reads only one indexed page even when details exceed 64 MiB', async () => {
-  const { getPublishingRecord, listPublishingProducts, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
+  const { getPublishingRecord, listPublishingRecords } = await import('../src/background/services/product-copy-publishing-records.ts');
   await extensionDb.delete();
   const previous = new Dexie(EXTENSION_DB_NAME);
   previous.version(9).stores({
@@ -324,7 +334,11 @@ test('upgrades old history and reads only one indexed page even when details exc
   assert.deepEqual(second.items.map(row => row.id), ['0']);
   const interrupted = await listPublishingRecords({ page: 1, accountId: 'shop-2', status: 'interrupted' });
   assert.equal(interrupted.items[0]?.id, 'old-running');
-  assert.deepEqual(await listPublishingProducts('shop-1'), [{ copyId: 'taobao:111', title: '商品', draftAccountIds: ['shop-1'] }]);
+  assert.deepEqual(await searchPublishingProducts('商品', 'shop-1'), [{ copyId: 'taobao:111', title: '商品' }]);
+  assert.deepEqual(await searchPublishingProducts('商品', 'shop-2'), []);
+  assert.deepEqual(await getPublishingDraftStores(['taobao:111', 'taobao:222', 'taobao:111']), {
+    'taobao:111': ['shop-1'], 'taobao:222': [],
+  });
   extensionDb.productPublishingSummaries.hook('reading').unsubscribe(countRead);
   extensionDb.productPublishingAttempts.hook('reading').unsubscribe(rejectDetail);
   extensionDb.productCopyCreatedProducts.hook('reading').unsubscribe(rejectDetail);

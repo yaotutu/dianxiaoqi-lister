@@ -1,8 +1,8 @@
 import { parseEditableProduct } from '../../shared/editable-product.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
-import Dexie from 'dexie';
 import type { LocalProductPageQuery, LocalProductPageResult } from '../../shared/product-catalog.ts';
-import type { ProductCopyRecord, ProductCopySummary } from '../../shared/types.ts';
+import type { ProductCopyRecord } from '../../shared/types.ts';
+import { listDraftAccountIds } from '../db/publishing-index.ts';
 import { summarizeLocalProduct, withCollectionGaps } from '../db/product-library-index.ts';
 import { createCatalogSubmission, wakeCatalogSync } from '../services/product-catalog-sync.ts';
 import { createDiagnosticLogger } from '../logging/diagnostic-logger.ts';
@@ -120,24 +120,9 @@ export async function listLocalProductPage(query: LocalProductPageQuery): Promis
     const offset = (page - 1) * LOCAL_PRODUCT_PAGE_SIZE;
     // 筛选只扫描摘要；无关键词时直接从更新时间索引跳到当前页。
     const rows = await matching.reverse().offset(offset).limit(LOCAL_PRODUCT_PAGE_SIZE).toArray();
-    const items = await Promise.all(rows.map(async row => {
-      const index = '[copyId+status+accountId]';
-      const keys = await Promise.all(['created', 'existing'].map(status =>
-        publishing.where(index).between([row.id, status, Dexie.minKey], [row.id, status, Dexie.maxKey]).uniqueKeys()));
-      const accounts = new Set<string>();
-      for (const key of keys.flat()) {
-        if (Array.isArray(key) && typeof key[2] === 'string') accounts.add(key[2]);
-      }
-      return { ...row, draftAccountIds: [...accounts] };
-    }));
+    const items = await Promise.all(rows.map(async row => ({ ...row, draftAccountIds: await listDraftAccountIds(publishing, row.id) })));
     return { items, total, libraryCount, page, pageSize: LOCAL_PRODUCT_PAGE_SIZE };
   });
-}
-
-/** 上架记录的筛选项只从本地摘要表读取。 */
-export async function listProductCopySummaries(): Promise<ProductCopySummary[]> {
-  const rows = await extensionDb.productLibrarySummaries.orderBy('updatedAt').reverse().toArray();
-  return rows.map(({ id, title, updatedAt }) => ({ id, title, updatedAt }));
 }
 
 export async function getProductCopyRecord(id: string): Promise<ProductCopyRecord | null> {

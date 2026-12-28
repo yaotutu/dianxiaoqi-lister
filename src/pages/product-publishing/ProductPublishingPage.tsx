@@ -28,13 +28,19 @@ export default function ProductPublishingPage({ accounts }: Props) {
   const [selected, setSelected] = useState<string>();
   const [page, setPage] = useState(1);
   const [loadProductOptions, setLoadProductOptions] = useState(false);
+  const [productInput, setProductInput] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [selectedProductLabel, setSelectedProductLabel] = useState<string>();
 
-  // 只有打开商品筛选时才读取下拉框选项，首屏直接查询当前页。
-  const library = useQuery({ queryKey: queryKeys.productCopy.summaries, queryFn: extensionApi.productCopy.listSummaries,
-    enabled: loadProductOptions });
+  useEffect(() => {
+    const timer = setTimeout(() => setProductSearch(productInput.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [productInput]);
+
+  // 下拉框只加载匹配关键词的候选项，选择后保留标签以供继续筛选。
   const products = useQuery({
-    queryKey: queryKeys.productCopy.publishingProducts(storeFilter),
-    queryFn: () => extensionApi.productCopy.listPublishingProducts(storeFilter),
+    queryKey: queryKeys.productCopy.publishingProductSearch(productSearch, storeFilter),
+    queryFn: () => extensionApi.productCopy.searchPublishingProducts(productSearch, storeFilter),
     enabled: loadProductOptions,
   });
   const query = { page, accountId: storeFilter, copyId: filter, status: statusFilter };
@@ -53,20 +59,24 @@ export default function ProductPublishingPage({ accounts }: Props) {
     refetchInterval: query => query.state.data?.status === 'running' ? 2500 : false,
   });
 
-  useEffect(() => extensionApi.productCopy.onPublishingRecordsChanged(() => {
-    void client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
-  }), [client]);
+  useEffect(() => {
+    const refreshOptions = () => { void client.invalidateQueries({ queryKey: queryKeys.productCopy.publishingProductOptions }); };
+    const offPublishing = extensionApi.productCopy.onPublishingRecordsChanged(() => {
+      void client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
+      refreshOptions();
+    });
+    const offCollected = extensionApi.productCopy.onCompleted(refreshOptions);
+    const offCurrentPage = extensionApi.productCopy.onCurrentPageSaved(refreshOptions);
+    return () => { offPublishing(); offCollected(); offCurrentPage(); };
+  }, [client]);
 
   const record = detail.data;
-  const productOptions = (library.data ?? []).map(item => ({ value: item.id, label: `${item.title}（${item.id}）` }));
-  const recordOptions = Array.from(new Map([
-    ...productOptions.map(option => [option.value, option] as const),
-    ...(products.data ?? []).map(item => [item.copyId, {
-      value: item.copyId, label: `${item.title}（${item.copyId}）`,
-    }] as const),
-  ]).values());
+  const searching = products.isFetching || productInput.trim() !== productSearch;
+  const recordOptions = searching ? [] : (products.data ?? []).map(item => ({
+    value: item.copyId, label: `${item.title}（${item.copyId}）`,
+  }));
   const shopNames = new Map(accounts.map(account => [account.id, account.name]));
-  const error = records.error ?? products.error ?? library.error;
+  const error = records.error ?? products.error;
 
   return (
     <div className="workspace-page">
@@ -96,17 +106,24 @@ export default function ProductPublishingPage({ accounts }: Props) {
             options={accounts.map(store => ({ value: store.id, label: store.name }))}
             onChange={value => { setStoreFilter(value); setPage(1); }}
           />
-          <Select
+          <Select<string, { value: string; label: string }>
             aria-label="按本地商品筛选上架记录"
-            placeholder="全部商品"
+            placeholder="搜索商品标题或 ID"
             allowClear
             value={filter}
             style={{ width: 220 }}
             options={recordOptions}
-            loading={library.isFetching || products.isFetching}
+            loading={searching}
             onOpenChange={open => { if (open) setLoadProductOptions(true); }}
-            showSearch={{ optionFilterProp: 'label' }}
-            onChange={value => { setFilter(value); setPage(1); }}
+            showSearch={{ filterOption: false, searchValue: productInput, onSearch: setProductInput }}
+            labelRender={({ label }) => label ?? selectedProductLabel ?? filter}
+            notFoundContent={searching ? '正在搜索…' : '没有匹配的商品'}
+            onChange={(value, option) => {
+              setFilter(value);
+              setSelectedProductLabel(Array.isArray(option) ? undefined : option?.label);
+              setProductInput('');
+              setPage(1);
+            }}
           />
         </Space>
         <Table<ProductPublishingSummary>

@@ -13,7 +13,7 @@ export function toDraftBoxRow(draft: DraftProduct): DraftBoxRow {
   else if (editStatus === 3) state = 'rejected';
   else if (editStatus === 4) state = 'approved';
   else if (status === 0 && (editStatus === 0 || editStatus === 1)) state = 'pending';
-  return { productId, title: title || productId, state, editStatus, deletable: isFailedDraftDeletionCandidate(undefined, { status, edit_status: editStatus }) };
+  return { productId, title: title?.slice(0, 512) || productId, state, editStatus, deletable: isFailedDraftDeletionCandidate(undefined, { status, edit_status: editStatus }) };
 }
 
 function errorText(error: unknown): string {

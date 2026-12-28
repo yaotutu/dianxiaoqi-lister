@@ -54,3 +54,34 @@ test('删除状态复核期间停止任务时不向微信发送删除请求', as
   }, '123', controller.signal);
   assert.equal(result.outcome, 'skipped');
 });
+
+test('草稿箱按游标取一页，详情异常不影响后续页', async () => {
+  const { readDraftProductPage } = await import('../src/background/modules/fetch-draft-products.ts');
+  const listCalls: [number | undefined, string | undefined][] = [];
+  const details: string[] = [];
+  let failedReads = 0;
+  const api = {
+    getDraftProducts: async (size?: number, cursor?: string) => {
+      listCalls.push([size, cursor]);
+      return cursor === 'second'
+        ? { productIds: ['3'], nextKey: 'second', hasMore: true }
+        : { productIds: ['1', '1', '2'], nextKey: 'second', hasMore: true };
+    },
+    getProductDetail: async (productId: string) => {
+      details.push(productId);
+      if (productId === '2') throw new Error('草稿已删除');
+      return { productId, title: '草稿', status: 0, editStatus: 8, headImgs: [] };
+    },
+  };
+  const onReadError = () => { failedReads++; };
+  const first = await readDraftProductPage(api, '', 15, onReadError);
+  assert.deepEqual(listCalls, [[15, '']]);
+  assert.deepEqual(details, ['1', '2']);
+  assert.deepEqual(first.products.map(row => row.productId), ['1']);
+  assert.equal(first.nextCursor, 'second');
+  assert.equal(failedReads, 1);
+  const secondPage = await readDraftProductPage(api, first.nextCursor!, 15, onReadError);
+  assert.deepEqual(listCalls, [[15, ''], [15, 'second']]);
+  assert.deepEqual(secondPage.products.map(row => row.productId), ['3']);
+  assert.equal(secondPage.nextCursor, null);
+});

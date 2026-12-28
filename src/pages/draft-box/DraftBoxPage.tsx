@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
-import { draftBoxStatusLabels, type DraftBoxFilter, type DraftBoxRow, type DraftBoxStatus } from '../../shared/draft-box';
+import { DRAFT_BOX_PAGE_SIZE, draftBoxStatusLabels, type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxStatus } from '../../shared/draft-box';
 import { extensionApi } from '../../shared/extension-api';
 import type { Account } from '../../shared/types';
 
@@ -36,18 +36,57 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
   const accountId = account.id;
   const [filter, setFilter] = useState<DraftBoxFilter>('all');
   const [selection, setSelection] = useState<string[]>([]);
+  const [cursors, setCursors] = useState(['']);
+  const cursor = cursors.at(-1)!;
   const client = useQueryClient();
   const drafts = useQuery({
-    queryKey: queryKeys.draftBox.list(accountId, filter),
-    queryFn: () => extensionApi.draftBox.list(accountId, filter),
+    queryKey: queryKeys.draftBox.list(accountId, filter, cursor),
+    queryFn: () => extensionApi.draftBox.list(accountId, filter, cursor),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const selectAll = useMutation({
+    mutationFn: async () => {
+      const ids = new Set<string>();
+      const visited = new Set<string>();
+      let next: string | null = '';
+      let failedReads = 0;
+      // 显式全选时才遍历全部候选，后端仍按页返回，避免把整店草稿放进一条消息。
+      while (next !== null && !visited.has(next)) {
+        visited.add(next);
+        const page = await extensionApi.draftBox.list(accountId, filter, next);
+        for (const row of page.rows) if (row.deletable) ids.add(row.productId);
+        failedReads += page.failedReads;
+        next = page.nextCursor;
+      }
+      return { ids: [...ids], failedReads };
+    },
+    onSuccess: ({ ids }) => setSelection(ids),
+  });
   const remove = useMutation({
-    mutationFn: (ids: string[]) => extensionApi.draftBox.delete(accountId, ids),
+    mutationFn: async (ids: string[]) => {
+      const results: DraftBoxDeleteItem[] = [];
+      // 跨页选中的草稿分批提交，已完成的删除结果在后续请求失败时仍可查看。
+      for (let offset = 0; offset < ids.length; offset += DRAFT_BOX_PAGE_SIZE) {
+        const batch = ids.slice(offset, offset + DRAFT_BOX_PAGE_SIZE);
+        try {
+          results.push(...await extensionApi.draftBox.delete(accountId, batch));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '删除请求未完成';
+          results.push(...batch.map(productId => ({ productId, outcome: 'unconfirmed' as const, message })));
+          for (const productId of ids.slice(offset + batch.length)) {
+            results.push({ productId, outcome: 'skipped', message: '前一批请求未完成' });
+          }
+          break;
+        }
+      }
+      return results;
+    },
     onSettled: async () => {
       setSelection([]);
+      setCursors(['']);
+      selectAll.reset();
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId) }),
         client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] }),
@@ -59,43 +98,53 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
   });
 
   const rows = drafts.data?.rows ?? [];
-  const available = rows.filter(row => row.deletable).map(row => row.productId);
-  const selected = selection.filter(id => available.includes(id));
+  const nextCursor = drafts.data?.nextCursor;
+  const hasNext = Boolean(nextCursor && !cursors.includes(nextCursor));
   const results = remove.data ?? [];
   const removed = results.filter(item => item.outcome === 'deleted').length;
   const issues = results.filter(item => item.outcome !== 'deleted' || item.message);
-  const busy = remove.isPending || drafts.isFetching;
-  const error = remove.error ?? drafts.error;
+  const working = remove.isPending || selectAll.isPending;
+  const busy = working || drafts.isFetching;
+  const error = remove.error ?? selectAll.error ?? drafts.error;
 
   return (
     <Card title="草稿箱" extra={
       <Space wrap>
-        <Select aria-label="店铺" value={accountId} style={{ width: 160 }} disabled={remove.isPending}
+        <Select aria-label="店铺" value={accountId} style={{ width: 160 }} disabled={working}
           options={accounts.map(item => ({ label: item.name, value: item.id }))} onChange={onShopChange} />
         <Select<DraftBoxFilter> aria-label="草稿状态" value={filter} options={filterOptions} style={{ width: 140 }}
-          disabled={remove.isPending} onChange={value => { setFilter(value); setSelection([]); remove.reset(); }} />
-        <Button loading={drafts.isFetching} disabled={remove.isPending} onClick={() => { void drafts.refetch(); }}>刷新</Button>
+          disabled={working} onChange={value => { setFilter(value); setCursors(['']); setSelection([]); remove.reset(); selectAll.reset(); }} />
+        <Button loading={drafts.isFetching} disabled={working} onClick={() => {
+          setCursors(['']);
+          setSelection([]);
+          selectAll.reset();
+          void client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId) });
+        }}>刷新</Button>
       </Space>
     }>
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
         {error && <Alert type="error" title={error.message} />}
         {Boolean(drafts.data?.failedReads) && <Alert type="warning" title={`${drafts.data?.failedReads} 条草稿详情读取失败`} />}
+        {Boolean(selectAll.data?.failedReads) && <Alert type="warning" title={`全选时有 ${selectAll.data?.failedReads} 条草稿详情读取失败`} />}
         {remove.data && <Alert type={issues.length ? 'warning' : 'success'} title={`已删除 ${removed} 条草稿`}
           description={issues.length > 0 && <ul>{issues.map(item => (
             <li key={item.productId}>{item.productId} · {outcomes[item.outcome]}{item.message && `：${item.message}`}</li>
           ))}</ul>} />}
         <Space wrap>
-          <Button disabled={busy || available.length === 0} onClick={() => setSelection(available)}>全选可删除草稿</Button>
-          <Popconfirm title={`永久删除「${account.name}」的 ${selected.length} 条失效草稿？`}
+          <Button disabled={busy || (!rows.some(row => row.deletable) && !hasNext && cursors.length === 1)}
+            loading={selectAll.isPending} onClick={() => selectAll.mutate()}>全选可删除草稿</Button>
+          <Popconfirm title={`永久删除「${account.name}」的 ${selection.length} 条失效草稿？`}
             description="微信小店中的草稿删除后无法恢复。"
-            okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate(selected)}>
-            <Button danger disabled={busy || selected.length === 0} loading={remove.isPending}>删除所选（{selected.length}）</Button>
+            okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate(selection)}>
+            <Button danger disabled={busy || selection.length === 0} loading={remove.isPending}>删除所选（{selection.length}）</Button>
           </Popconfirm>
           <Typography.Text type="secondary">仅状态 8 的失效草稿可删除</Typography.Text>
         </Space>
-        <Table<DraftBoxRow> size="small" tableLayout="fixed" scroll={{ x: 680 }} rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={{ pageSize: 15 }}
+        <Table<DraftBoxRow> size="small" tableLayout="fixed" scroll={{ x: 680 }} rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={false}
+          locale={{ emptyText: hasNext ? '本页没有匹配的草稿，可继续查看下一页' : '本页没有匹配的草稿' }}
           rowSelection={{
-            selectedRowKeys: selected,
+            selectedRowKeys: selection,
+            preserveSelectedRowKeys: true,
             onChange: keys => setSelection(keys.map(String)),
             getCheckboxProps: row => ({ disabled: busy || !row.deletable }),
           }}
@@ -108,6 +157,13 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
               ),
             },
           ]} />
+        <Space>
+          <Button disabled={busy || cursors.length === 1} onClick={() => setCursors(items => items.slice(0, -1))}>上一页</Button>
+          <Typography.Text>第 {cursors.length} 页</Typography.Text>
+          <Button disabled={busy || !hasNext} onClick={() => {
+            if (nextCursor) setCursors(items => [...items, nextCursor]);
+          }}>下一页</Button>
+        </Space>
       </Space>
     </Card>
   );

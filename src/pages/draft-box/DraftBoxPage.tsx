@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
-import { DRAFT_BOX_PAGE_SIZE, draftBoxStatusLabels, type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxStatus } from '../../shared/draft-box';
+import { DRAFT_BOX_PAGE_SIZE, DRAFT_BOX_SORT_FIELDS, draftBoxStatusLabels, type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxSort, type DraftBoxStatus } from '../../shared/draft-box';
 import { extensionApi } from '../../shared/extension-api';
+import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { Account } from '../../shared/types';
 
 const outcomes = { deleted: '已删除', skipped: '已跳过', failed: '删除失败', unconfirmed: '待确认' };
@@ -37,11 +38,12 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
   const [filter, setFilter] = useState<DraftBoxFilter>('all');
   const [selection, setSelection] = useState<string[]>([]);
   const [cursors, setCursors] = useState(['']);
+  const [sort, setSort] = useState<DraftBoxSort>();
   const cursor = cursors.at(-1)!;
   const client = useQueryClient();
   const drafts = useQuery({
-    queryKey: queryKeys.draftBox.list(accountId, filter, cursor),
-    queryFn: () => extensionApi.draftBox.list(accountId, filter, cursor),
+    queryKey: queryKeys.draftBox.list(accountId, filter, cursor, sort),
+    queryFn: () => extensionApi.draftBox.list(accountId, filter, cursor, sort),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false,
@@ -55,7 +57,7 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
       // 显式全选时才遍历全部候选，后端仍按页返回，避免把整店草稿放进一条消息。
       while (next !== null && !visited.has(next)) {
         visited.add(next);
-        const page = await extensionApi.draftBox.list(accountId, filter, next);
+        const page = await extensionApi.draftBox.list(accountId, filter, next, sort);
         for (const row of page.rows) if (row.deletable) ids.add(row.productId);
         failedReads += page.failedReads;
         next = page.nextCursor;
@@ -63,6 +65,16 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
       return { ids: [...ids], failedReads };
     },
     onSuccess: ({ ids }) => setSelection(ids),
+  });
+  const refresh = useMutation({
+    mutationFn: () => extensionApi.draftBox.refresh(accountId),
+    onSuccess: async () => {
+      setCursors(['']);
+      setSelection([]);
+      selectAll.reset();
+      await client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId), refetchType: 'none' });
+      if (!cursor) await drafts.refetch();
+    },
   });
   const remove = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -88,12 +100,13 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
       setCursors(['']);
       selectAll.reset();
       await Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId) }),
+        client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId), refetchType: 'none' }),
         client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] }),
         client.invalidateQueries({ queryKey: queryKeys.productCopy.createdProducts(accountId) }),
         client.invalidateQueries({ queryKey: ['productCopy', 'createdProductsForCopy'] }),
         client.invalidateQueries({ queryKey: ['productCopy', 'createdProduct', accountId] }),
       ]);
+      if (!cursor) await drafts.refetch();
     },
   });
 
@@ -103,9 +116,9 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
   const results = remove.data ?? [];
   const removed = results.filter(item => item.outcome === 'deleted').length;
   const issues = results.filter(item => item.outcome !== 'deleted' || item.message);
-  const working = remove.isPending || selectAll.isPending;
+  const working = refresh.isPending || remove.isPending || selectAll.isPending;
   const busy = working || drafts.isFetching;
-  const error = remove.error ?? selectAll.error ?? drafts.error;
+  const error = remove.error ?? selectAll.error ?? refresh.error ?? drafts.error;
 
   return (
     <Card title="草稿箱" extra={
@@ -114,12 +127,7 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
           options={accounts.map(item => ({ label: item.name, value: item.id }))} onChange={onShopChange} />
         <Select<DraftBoxFilter> aria-label="草稿状态" value={filter} options={filterOptions} style={{ width: 140 }}
           disabled={working} onChange={value => { setFilter(value); setCursors(['']); setSelection([]); remove.reset(); selectAll.reset(); }} />
-        <Button loading={drafts.isFetching} disabled={working} onClick={() => {
-          setCursors(['']);
-          setSelection([]);
-          selectAll.reset();
-          void client.invalidateQueries({ queryKey: queryKeys.draftBox.account(accountId) });
-        }}>刷新</Button>
+        <Button loading={drafts.isFetching || refresh.isPending} disabled={working} onClick={() => refresh.mutate()}>刷新</Button>
       </Space>
     }>
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
@@ -141,6 +149,11 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
           <Typography.Text type="secondary">仅状态 8 的失效草稿可删除</Typography.Text>
         </Space>
         <Table<DraftBoxRow> size="small" tableLayout="fixed" scroll={{ x: 680 }} rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={false}
+          onChange={(_, _filters, sorter, action) => {
+            if (action.action !== 'sort' || working) return;
+            setSort(sortFromColumn(sorter, DRAFT_BOX_SORT_FIELDS));
+            setCursors(['']);
+          }}
           locale={{ emptyText: hasNext ? '本页没有匹配的草稿，可继续查看下一页' : '本页没有匹配的草稿' }}
           rowSelection={{
             selectedRowKeys: selection,
@@ -149,10 +162,10 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
             getCheckboxProps: row => ({ disabled: busy || !row.deletable }),
           }}
           columns={[
-            { title: '商品', dataIndex: 'title', ellipsis: true },
-            { title: '微信商品 ID', width: 165, dataIndex: 'productId' },
+            { title: '商品', dataIndex: 'title', ellipsis: true, ...serverSortColumn('title', sort) },
+            { title: '微信商品 ID', width: 165, dataIndex: 'productId', ...serverSortColumn('productId', sort) },
             {
-              title: '草稿状态', width: 170, render: (_, row) => (
+              title: '草稿状态', width: 170, ...serverSortColumn('state', sort), render: (_, row) => (
                 <Tag color={statusColors[row.state]}>{draftBoxStatusLabels[row.state]}{row.editStatus === undefined ? '' : `（${row.editStatus}）`}</Tag>
               ),
             },

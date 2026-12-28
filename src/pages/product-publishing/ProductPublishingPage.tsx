@@ -3,6 +3,8 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Alert, Button, Card, Collapse, Descriptions, Drawer, Select, Space, Spin, Table, Tag, Timeline, Typography } from 'antd';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
+import { DEFAULT_PUBLISHING_SORT, PUBLISHING_SORT_FIELDS } from '../../shared/table-sort';
+import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { Account, ProductPublishingStatus, ProductPublishingSummary } from '../../shared/types';
 import ManualPublication, { publicationLabels } from '../product-copy/ManualPublication';
 
@@ -27,6 +29,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
   const [statusFilter, setStatusFilter] = useState<ProductPublishingStatus>();
   const [selected, setSelected] = useState<string>();
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState(DEFAULT_PUBLISHING_SORT);
   const [loadProductOptions, setLoadProductOptions] = useState(false);
   const [productInput, setProductInput] = useState('');
   const [productSearch, setProductSearch] = useState('');
@@ -43,7 +46,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
     queryFn: () => extensionApi.productCopy.searchPublishingProducts(productSearch, storeFilter),
     enabled: loadProductOptions,
   });
-  const query = { page, accountId: storeFilter, copyId: filter, status: statusFilter };
+  const query = { page, accountId: storeFilter, copyId: filter, status: statusFilter, sort };
   const records = useQuery({
     queryKey: queryKeys.productCopy.publishingRecords(query),
     queryFn: () => extensionApi.productCopy.listPublishingRecords(query),
@@ -130,7 +133,13 @@ export default function ProductPublishingPage({ accounts }: Props) {
           rowKey="id"
           size="small"
           tableLayout="auto"
-          scroll={{ x: 1330 }}
+          scroll={{ x: 1460 }}
+          sortDirections={['ascend', 'descend', 'ascend']}
+          onChange={(_, _filters, sorter, action) => {
+            if (action.action !== 'sort') return;
+            setSort(sortFromColumn(sorter, PUBLISHING_SORT_FIELDS) ?? DEFAULT_PUBLISHING_SORT);
+            setPage(1);
+          }}
           loading={records.isPending || records.isPlaceholderData}
           dataSource={records.isPlaceholderData ? [] : records.data?.items}
           pagination={{
@@ -143,11 +152,13 @@ export default function ProductPublishingPage({ accounts }: Props) {
           columns={[
             {
               title: '商品',
+              ...serverSortColumn('title', sort),
               ellipsis: { showTitle: false },
               render: (_, item) => <Typography.Link className="workspace-table-title" title={item.title} onClick={() => setSelected(item.id)}>{item.title || item.copyId}</Typography.Link>,
             },
             {
               title: '来源商品 ID',
+              ...serverSortColumn('copyId', sort),
               // 优先按完整 ID 与复制按钮的内容宽度分配这一列。
               width: '1%',
               render: (_, item) => <Typography.Text className="workspace-copy-id" copyable>{item.copyId}</Typography.Text>,
@@ -171,7 +182,8 @@ export default function ProductPublishingPage({ accounts }: Props) {
               ellipsis: true,
               render: (_, item) => item.latestMessage || '—',
             },
-            { title: '操作时间', width: 165, ellipsis: true, render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
+            { title: '操作时间', width: 165, ellipsis: true, ...serverSortColumn('createdAt', sort), render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
+            { title: '更新时间', width: 165, ellipsis: true, ...serverSortColumn('updatedAt', sort), render: (_, item) => new Date(item.updatedAt).toLocaleString('zh-CN') },
             {
               title: '操作',
               width: 85,

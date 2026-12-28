@@ -1,11 +1,12 @@
 import type { CollectionReportInput } from './collection-report.ts';
+import type { CollectionQueueSort } from './table-sort';
 import { COLLECTION_SEGMENT_LENGTH, MAX_COLLECTION_SNAPSHOT_LENGTH, type CollectionSnapshotInput } from './collection-snapshot-transfer.ts';
-import type { LocalProductPageQuery } from './product-catalog';
+import type { CatalogProductSort, LocalProductPageQuery } from './product-catalog';
 import type { EditableProduct } from './editable-product.ts';
 import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
 /** 上货工作台的类型化 IPC 调用和事件订阅。 */
-import type { DraftBoxFilter } from './draft-box';
+import type { DraftBoxFilter, DraftBoxSort } from './draft-box';
 import type {
   Account,
   ProductCopyCreatedProductRecord,
@@ -91,7 +92,8 @@ function onRuntimeEvent<T>(event: string, callback: (payload: T) => void): () =>
 
 export const extensionApi = {
   draftBox: {
-    list: (accountId: string, filter: DraftBoxFilter, cursor: string) => invoke('draftBox:list', accountId, filter, cursor),
+    list: (accountId: string, filter: DraftBoxFilter, cursor: string, sort?: DraftBoxSort) => invoke('draftBox:list', accountId, filter, cursor, sort),
+    refresh: (accountId: string) => invoke('draftBox:refresh', accountId),
     delete: (accountId: string, ids: string[]) => invoke('draftBox:delete', accountId, ids),
   },
   productAudit: {
@@ -141,11 +143,11 @@ export const extensionApi = {
   },
   productCatalog: {
     access: () => invoke('productCatalog:access'),
-    list: (after?: string, search?: string) => invoke('productCatalog:list', after, search),
+    list: (after?: string, search?: string, sort?: CatalogProductSort) => invoke('productCatalog:list', after, search, sort),
     import: (id: string) => invoke('productCatalog:import', id),
   },
   productCopy: {
-    getBatch: (page: number) => invoke('productCopy:getBatch', page),
+    getBatch: (page: number, sort?: CollectionQueueSort) => invoke('productCopy:getBatch', page, sort),
     updateBatch: (command: import('./types').ProductCopyBatchCommand) => invoke('productCopy:updateBatch', command),
     onBatchChanged: (callback: () => void) => onRuntimeEvent('productCopy:batchChanged', callback),
     publication: (accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction): Promise<ProductCopyPublication> =>

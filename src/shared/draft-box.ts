@@ -1,3 +1,5 @@
+import type { TableSort } from './table-sort';
+
 /** 草稿列表显示的状态由微信草稿状态字段派生。 */
 export const draftBoxStatusLabels = {
   pending: '待提审',
@@ -27,6 +29,9 @@ export interface DraftBoxListResult {
 }
 
 export const DRAFT_BOX_PAGE_SIZE = 15;
+
+export const DRAFT_BOX_SORT_FIELDS = ['title', 'productId', 'state'] as const;
+export type DraftBoxSort = TableSort<(typeof DRAFT_BOX_SORT_FIELDS)[number]>;
 
 export interface DraftBoxDeleteItem {
   productId: string;

@@ -125,6 +125,8 @@ test('migrates large local product snapshots and reads only one page of summarie
     assert.deepEqual(first.items[0]?.draftAccountIds, ['shop-1']);
     assert.ok(Buffer.byteLength(JSON.stringify(first)) < 12 * 1024);
     assert.deepEqual(second.items.map(row => row.id), ['taobao:2', 'taobao:1', 'taobao:0']);
+    const byTitle = await listLocalProductPage({ page: 2, search: '迁移商品', sort: { field: 'title', direction: 'asc' } });
+    assert.deepEqual(byTitle.items.map(row => row.id), ['taobao:7', 'taobao:8', 'taobao:9']);
     const searched = await listLocalProductPage({ page: 1, search: 'TAOBAO:12' });
     assert.equal(searched.libraryCount, 13);
     assert.deepEqual(searched.items.map(row => row.id), ['taobao:12']);
@@ -332,6 +334,8 @@ test('upgrades old history and reads only one indexed page even when details exc
   assert.ok(Buffer.byteLength(JSON.stringify(first)) < 16 * 1024);
   assert.equal(second.total, 13);
   assert.deepEqual(second.items.map(row => row.id), ['0']);
+  const oldest = await listPublishingRecords({ page: 2, accountId: 'shop-1', status: 'failed', sort: { field: 'createdAt', direction: 'asc' } });
+  assert.deepEqual(oldest.items.map(row => row.id), ['12']);
   const interrupted = await listPublishingRecords({ page: 1, accountId: 'shop-2', status: 'interrupted' });
   assert.equal(interrupted.items[0]?.id, 'old-running');
   assert.deepEqual(await searchPublishingProducts('商品', 'shop-1'), [{ copyId: 'taobao:111', title: '商品' }]);

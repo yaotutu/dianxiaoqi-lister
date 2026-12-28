@@ -1,6 +1,6 @@
 import { parseEditableProduct } from '../../shared/editable-product.ts';
 import { mergeCollectedSkus, mergeCollectionParams } from '../../shared/product-collection-merge.ts';
-import type { LocalProductPageQuery, LocalProductPageResult } from '../../shared/product-catalog.ts';
+import { DEFAULT_LOCAL_PRODUCT_SORT, type LocalProductPageQuery, type LocalProductPageResult } from '../../shared/product-catalog.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { listDraftAccountIds } from '../db/publishing-index.ts';
 import { summarizeLocalProduct, withCollectionGaps } from '../db/product-library-index.ts';
@@ -108,8 +108,10 @@ export async function listLocalProductPage(query: LocalProductPageQuery): Promis
   const summaries = extensionDb.productLibrarySummaries;
   const publishing = extensionDb.productPublishingSummaries;
   const search = query.search?.trim().toLowerCase();
+  const { field, direction } = query.sort ?? DEFAULT_LOCAL_PRODUCT_SORT;
   return extensionDb.transaction('r', summaries, publishing, async () => {
-    const collection = summaries.orderBy('updatedAt');
+    const collection = summaries.orderBy(field);
+    if (direction === 'desc') collection.reverse();
     const matching = search
       ? collection.filter(row => row.title.toLowerCase().includes(search) || row.id.toLowerCase().includes(search))
       : collection;
@@ -118,8 +120,8 @@ export async function listLocalProductPage(query: LocalProductPageQuery): Promis
     const requested = Number.isSafeInteger(query.page) ? query.page : 1;
     const page = Math.min(Math.max(1, requested), Math.max(1, Math.ceil(total / LOCAL_PRODUCT_PAGE_SIZE)));
     const offset = (page - 1) * LOCAL_PRODUCT_PAGE_SIZE;
-    // 筛选只扫描摘要；无关键词时直接从更新时间索引跳到当前页。
-    const rows = await matching.reverse().offset(offset).limit(LOCAL_PRODUCT_PAGE_SIZE).toArray();
+    // 筛选只扫描摘要；无关键词时直接从所选索引跳到当前页。
+    const rows = await matching.offset(offset).limit(LOCAL_PRODUCT_PAGE_SIZE).toArray();
     const items = await Promise.all(rows.map(async row => ({ ...row, draftAccountIds: await listDraftAccountIds(publishing, row.id) })));
     return { items, total, libraryCount, page, pageSize: LOCAL_PRODUCT_PAGE_SIZE };
   });

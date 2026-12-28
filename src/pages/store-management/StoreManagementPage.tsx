@@ -8,6 +8,7 @@ import type { Account, Config } from '../../shared/types';
 import { useQueries, useMutation, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
+import { compareTableText } from '../../shared/table-sort';
 import StoreFreightTemplateDialog from './StoreFreightTemplateDialog';
 
 interface StoreManagementPageProps {
@@ -139,11 +140,14 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
               {
                 title: '店铺名',
                 dataIndex: 'name',
+                sorter: (a, b) => compareTableText(a.name, b.name),
                 ellipsis: true,
               },
               {
                 title: 'AppID',
+                key: 'appId',
                 width: 235,
+                sorter: (a, b) => compareTableText(a.config.appId, b.config.appId),
                 render: (_, store) => store.config.appId ? <Typography.Text copyable>{store.config.appId}</Typography.Text> : '—',
               },
               {

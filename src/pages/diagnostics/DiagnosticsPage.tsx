@@ -3,11 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Input, Select, Space, Table, Tag, Typography } from 'antd';
 import type { DiagnosticEntry, DiagnosticFilter } from '../../shared/diagnostic-log';
 import { extensionApi } from '../../shared/extension-api';
+import { compareTableNumber, compareTableText } from '../../shared/table-sort';
 
 const levels = { info: '信息', warn: '警告', error: '错误' };
+const levelOrder = { info: 0, warn: 1, error: 2 };
 const domains = { productCopy: '采集与上货', productAudit: '草稿与提审', store: '店铺', system: '系统',
   orders: '订单', compliance: '合规', scheduler: '任务' };
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+const eventText = (row: DiagnosticEntry) => [row.message, row.metadata.reason].filter(Boolean).join(' · ');
+const productId = (row: DiagnosticEntry) => row.metadata.copyId ?? row.metadata.productId;
+const durationMs = (row: DiagnosticEntry) => typeof row.metadata.durationMs === 'number' ? row.metadata.durationMs : undefined;
 
 const traceFields = new Set(['copyId', 'productId', 'runId', 'taskId', 'requestId', 'accountId']);
 
@@ -83,20 +88,27 @@ export default function DiagnosticsPage() {
           ),
         }} pagination={{ pageSize: 20 }}
         columns={[
-          { title: '时间', width: 165, render: (_, row) => new Date(row.timestamp).toLocaleString('zh-CN') },
-          { title: '级别', width: 80, render: (_, row) => <Tag color={row.level === 'error' ? 'red' : row.level === 'warn' ? 'orange' : 'blue'}>{levels[row.level]}</Tag> },
-          { title: '功能', width: 120, render: (_, row) => domains[row.domain] },
+          { title: '时间', key: 'timestamp', width: 165, defaultSortOrder: 'descend', sorter: (a, b) => a.timestamp - b.timestamp,
+            render: (_, row) => new Date(row.timestamp).toLocaleString('zh-CN') },
+          { title: '级别', key: 'level', width: 80, sorter: (a, b) => levelOrder[a.level] - levelOrder[b.level],
+            render: (_, row) => <Tag color={row.level === 'error' ? 'red' : row.level === 'warn' ? 'orange' : 'blue'}>{levels[row.level]}</Tag> },
+          { title: '功能', key: 'domain', width: 120, sorter: (a, b) => compareTableText(domains[a.domain], domains[b.domain]),
+            render: (_, row) => domains[row.domain] },
           {
             title: '事件 / 失败原因',
+            key: 'event',
             ellipsis: true,
-            render: (_, row) => [row.message, row.metadata.reason].filter(Boolean).join(' · '),
+            sorter: (a, b) => compareTableText(eventText(a), eventText(b)),
+            render: (_, row) => eventText(row),
           },
           {
             title: '来源商品 / 商品 ID',
+            key: 'productId',
             width: 184,
             ellipsis: { showTitle: false },
+            sorter: (a, b) => compareTableText(String(productId(a) ?? ''), String(productId(b) ?? '')),
             render: (_, row) => {
-              const id = row.metadata.copyId ?? row.metadata.productId;
+              const id = productId(row);
               return id === undefined ? '—' : <Typography.Link title={`筛选商品 ${id}`}
                 onClick={event => { event.stopPropagation(); trace(String(id)); }}>{String(id)}</Typography.Link>;
             },
@@ -119,7 +131,8 @@ export default function DiagnosticsPage() {
               row.metadata.httpStatus ?? row.metadata.status,
             ].filter(value => value !== undefined).join(' / ') || '—',
           },
-          { title: '耗时', width: 90, render: (_, row) => row.metadata.durationMs === undefined ? '—' : `${row.metadata.durationMs} ms` },
+          { title: '耗时', key: 'durationMs', width: 90, sorter: (a, b) => compareTableNumber(durationMs(a), durationMs(b)),
+            render: (_, row) => row.metadata.durationMs === undefined ? '—' : `${row.metadata.durationMs} ms` },
         ]} />
     </Card>
   </div>;

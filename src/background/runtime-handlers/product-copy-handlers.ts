@@ -2,7 +2,8 @@ import { collectionReportAvailability, submitCollectionReport } from '../service
 import type { CollectionReportInput } from '../../shared/collection-report.ts';
 import { readProductCopyImage } from '../services/product-copy-image-opfs.ts';
 import { editLocalProduct, listLocalProductPage } from '../store/product-copy-record-repository.ts';
-import { CLOUD_PRODUCT_PAGE_SIZE, type LocalProductPageQuery } from '../../shared/product-catalog.ts';
+import { CATALOG_PRODUCT_SORT_FIELDS, CLOUD_PRODUCT_PAGE_SIZE, LOCAL_PRODUCT_SORT_FIELDS, type LocalProductPageQuery } from '../../shared/product-catalog.ts';
+import { COLLECTION_QUEUE_SORT_FIELDS, PUBLISHING_SORT_FIELDS, readTableSort } from '../../shared/table-sort.ts';
 import type { CollectionSnapshotInput, CollectionSnapshotSegment } from '../../shared/collection-snapshot-transfer.ts';
 import { discardCollectionSnapshot, stageCollectionSnapshot, takeCollectionSnapshot } from '../services/collection-snapshot-transfer.ts';
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
@@ -107,7 +108,7 @@ export function createProductCopyRuntimeHandlers(
     async 'shopCollection:finish'([taskId]) {
       if (typeof taskId === 'string') finishShopCollection(taskId);
     },
-    async 'productCopy:getBatch'([page]) { return readProductCopyBatchPage(page as number); },
+    async 'productCopy:getBatch'([page, sort]) { return readProductCopyBatchPage(page as number, readTableSort(sort, COLLECTION_QUEUE_SORT_FIELDS)); },
     async 'productCopy:updateBatch'([command]) {
       return updateProductCopyBatch(command as import('../../shared/types.ts').ProductCopyBatchCommand);
     },
@@ -139,9 +140,9 @@ export function createProductCopyRuntimeHandlers(
     },
     async 'productCopy:listPublishingRecords'([input]) {
       if (!input || typeof input !== 'object') throw new Error('上架记录分页参数无效');
-      const { page, accountId, copyId, status } = input as ProductPublishingPageQuery;
+      const { page, accountId, copyId, status, sort } = input as ProductPublishingPageQuery;
       return listPublishingRecords({ page, status, accountId: typeof accountId === 'string' ? accountId : undefined,
-        copyId: typeof copyId === 'string' ? copyId : undefined });
+        copyId: typeof copyId === 'string' ? copyId : undefined, sort: readTableSort(sort, PUBLISHING_SORT_FIELDS) });
     },
     async 'productCopy:getPublishingRecord'([id]) {
       return typeof id === 'string' ? getPublishingRecord(id) : null;
@@ -182,8 +183,9 @@ export function createProductCopyRuntimeHandlers(
     },
     async 'productLibrary:listLocal'([input]) {
       if (!input || typeof input !== 'object') throw new Error('商品分页参数无效');
-      const { page, search } = input as LocalProductPageQuery;
-      return listLocalProductPage({ page, search: typeof search === 'string' ? search.slice(0, 512) : undefined });
+      const { page, search, sort } = input as LocalProductPageQuery;
+      return listLocalProductPage({ page, search: typeof search === 'string' ? search.slice(0, 512) : undefined,
+        sort: readTableSort(sort, LOCAL_PRODUCT_SORT_FIELDS) });
     },
     async 'productLibrary:edit'([id, updatedAt, content]) {
       if (typeof id !== 'string' || typeof updatedAt !== 'number') throw new Error('商品参数无效');
@@ -192,8 +194,9 @@ export function createProductCopyRuntimeHandlers(
     async 'productCatalog:access'() {
       return checkCloudProductAccess();
     },
-    async 'productCatalog:list'([after, search]) {
-      return listSharedProducts(typeof after === 'string' ? after : undefined, typeof search === 'string' ? search : undefined);
+    async 'productCatalog:list'([after, search, input]) {
+      return listSharedProducts(typeof after === 'string' ? after : undefined,
+        typeof search === 'string' ? search : undefined, readTableSort(input, CATALOG_PRODUCT_SORT_FIELDS));
     },
     async 'productCatalog:import'([id]) {
       if (typeof id !== 'string') throw new Error('共享商品 ID 无效');

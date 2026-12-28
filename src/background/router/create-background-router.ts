@@ -32,6 +32,7 @@ const FEATURE_CHANNELS = {
   'productSources:remove': null,
   'products:getQrcode': null,
   'draftBox:list': null,
+  'draftBox:refresh': null,
   'draftBox:delete': null,
   'productAudit:check': null,
   'productAudit:quota': null,

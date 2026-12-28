@@ -1,4 +1,5 @@
 import type { PublishingImageLimits } from './settings.ts';
+import type { PublishingSort } from './table-sort.ts';
 // Shared types across main process, preload, and renderer
 
 export interface Config {
@@ -647,6 +648,7 @@ export interface ProductPublishingPageQuery {
   accountId?: string;
   copyId?: string;
   status?: ProductPublishingStatus;
+  sort?: PublishingSort;
 }
 
 export interface ProductPublishingPageResult {
@@ -681,7 +683,7 @@ export interface ProductCopyBatch {
 }
 
 export interface ProductCopyBatchPage extends Omit<ProductCopyBatch, 'items'> {
-  items: Pick<ProductCopyBatchItem, 'key' | 'url' | 'status' | 'error' | 'warning'>[];
+  items: (Pick<ProductCopyBatchItem, 'key' | 'url' | 'status' | 'error' | 'warning'> & { position: number })[];
   page: number;
   pageSize: number;
   total: number;

@@ -169,6 +169,10 @@ export class ExtensionDb extends Dexie {
       productCopyBatchState: 'id',
       productCopyBatchItems: 'key, &position, [status+position]',
     });
+    this.version(13).stores({
+      productLibrarySummaries: 'id, updatedAt, collectedAt, title',
+      productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId], [copyId+status+accountId], createdAt, copyId, title',
+    });
   }
 }
 

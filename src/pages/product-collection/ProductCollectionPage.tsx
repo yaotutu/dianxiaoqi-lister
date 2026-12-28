@@ -4,6 +4,8 @@ import { Alert, Button, Card, Form, Input, InputNumber, Space, Table, Tabs, Tag,
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { COLLECTION_QUEUE_LINKS_LIMIT, SKU_PRICE_ACCOUNT_WARNING } from '../../shared/product-collection-fields';
+import { COLLECTION_QUEUE_SORT_FIELDS, DEFAULT_COLLECTION_QUEUE_SORT } from '../../shared/table-sort';
+import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { ProductCopyBatchCommand, ProductCopyBatchPage } from '../../shared/types';
 
 const statusLabels = { pending: '待采集', collecting: '采集中', completed: '已保存', failed: '失败' };
@@ -26,10 +28,11 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
   const [singleStatus, setSingleStatus] = useState<SingleCollectStatus | null>(null);
   const [singleBusy, setSingleBusy] = useState(false);
   const [batchPage, setBatchPage] = useState(1);
+  const [sort, setSort] = useState(DEFAULT_COLLECTION_QUEUE_SORT);
 
   const batch = useQuery({
-    queryKey: queryKeys.productCopy.batchPage(batchPage),
-    queryFn: () => extensionApi.productCopy.getBatch(batchPage),
+    queryKey: queryKeys.productCopy.batchPage(batchPage, sort),
+    queryFn: () => extensionApi.productCopy.getBatch(batchPage, sort),
     placeholderData: keepPreviousData,
   });
   const command = useMutation({
@@ -185,15 +188,23 @@ export default function ProductCollectionPage({ onGoLibrary }: ProductCollection
         {state?.pauseReason && <Alert showIcon type="warning" title={state.pauseReason} />}
         {(command.error || batch.error) && <Alert showIcon type="error" title={(command.error || batch.error)?.message} />}
         <Table<ProductCopyBatchPage['items'][number]> rowKey="key" size="small" loading={batch.isPending || batch.isPlaceholderData}
-          dataSource={batch.isPlaceholderData ? [] : state?.items ?? []} tableLayout="fixed" scroll={{ x: 760 }} pagination={{
+          dataSource={batch.isPlaceholderData ? [] : state?.items ?? []} tableLayout="fixed" scroll={{ x: 950 }}
+          sortDirections={['ascend', 'descend', 'ascend']}
+          onChange={(_, _filters, sorter, action) => {
+            if (action.action !== 'sort') return;
+            setSort(sortFromColumn(sorter, COLLECTION_QUEUE_SORT_FIELDS) ?? DEFAULT_COLLECTION_QUEUE_SORT);
+            setBatchPage(1);
+          }} pagination={{
             current: batch.isPlaceholderData ? batchPage : state?.page ?? batchPage,
             pageSize: state?.pageSize ?? 10,
             total: state?.total ?? 0,
             showSizeChanger: false,
             onChange: setBatchPage,
           }} columns={[
+            { title: '入队顺序', width: 105, ...serverSortColumn('position', sort), render: (_, item) => item.position + 1 },
+            { title: '商品 ID', width: 155, dataIndex: 'key', ...serverSortColumn('key', sort), ellipsis: true },
             { title: '商品链接', dataIndex: 'url', ellipsis: true },
-            { title: '状态', width: 100, render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
+            { title: '状态', width: 100, ...serverSortColumn('status', sort), render: (_, item) => <Tag>{statusLabels[item.status]}</Tag> },
             { title: '结果说明', width: 290, ellipsis: true, render: (_, item) => item.error || item.warning || '—' },
             { title: '操作', width: 90, render: (_, item) => (item.status === 'failed' || (item.status === 'completed' && item.warning)) && (
               <Button size="small" disabled={command.isPending} onClick={() => send({ action: 'retry', key: item.key })}>重试</Button>

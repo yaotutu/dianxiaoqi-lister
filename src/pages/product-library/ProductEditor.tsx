@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Input, InputNumber, Space, Table, Tabs, Typography } from 'antd';
 import ProductImageGallery, { ProductThumbnail } from './ProductImageGallery';
 import { editableFields, parseEditableProduct, type EditableProduct } from '../../shared/editable-product';
+import { compareTableNumber, compareTableText } from '../../shared/table-sort';
 
 const jsonFields = [
   ['shop', '店铺名称'], ['seller', '卖家资料'], ['category', '货源类目'], ['params', '商品属性'],
@@ -88,6 +89,7 @@ export default function ProductEditor({ product, cloud, archivedImages, save, on
 
   type Sku = EditableProduct['sku']['matrix'][number];
   const skuRows = draft.sku.matrix.map((sku, index) => ({ ...sku, index }));
+  const skuLabel = (sku: Sku) => sku.specs.map(spec => `${spec.name}：${spec.value}`).join(' / ') || sku.id;
   function updateSku(index: number, patch: Partial<Sku>) {
     change('sku', { ...draft.sku, matrix: draft.sku.matrix.map((item, i) => i === index ? { ...item, ...patch } : item) });
   }
@@ -115,11 +117,13 @@ export default function ProductEditor({ product, cloud, archivedImages, save, on
         expandable={{ expandedRowRender: ({ index }) => <ProductField label="规格与原始字段" value={draft.sku.matrix[index]}
           onChange={editable ? next => updateSku(index, next as Sku) : undefined} /> }}
         columns={[
-          { title: '规格', render: (_, sku) => sku.specs.map(spec => `${spec.name}：${spec.value}`).join(' / ') || sku.id },
-          { title: '价格（元）', width: 130, render: (_, sku) => <InputNumber aria-label="SKU 价格" readOnly={!editable}
+          { title: '规格', key: 'specs', sorter: (a, b) => compareTableText(skuLabel(a), skuLabel(b)), render: (_, sku) => skuLabel(sku) },
+          { title: '价格（元）', key: 'price', width: 130, sorter: (a, b) => compareTableNumber(a.priceMoney, b.priceMoney),
+            render: (_, sku) => <InputNumber aria-label="SKU 价格" readOnly={!editable}
             value={sku.priceMoney === undefined ? null : sku.priceMoney / 100} placeholder={sku.priceText}
             onChange={value => updateSku(sku.index, { priceMoney: value === null ? undefined : Math.round(value * 100) })} /> },
-          { title: '库存', width: 125, render: (_, sku) => <InputNumber aria-label="SKU 库存" readOnly={!editable}
+          { title: '库存', key: 'quantity', width: 125, sorter: (a, b) => compareTableNumber(a.quantity, b.quantity),
+            render: (_, sku) => <InputNumber aria-label="SKU 库存" readOnly={!editable}
             value={sku.quantity ?? null} placeholder={sku.stockText}
             onChange={quantity => updateSku(sku.index, { quantity: quantity ?? undefined })} /> },
           { title: '图片', render: (_, sku) => <Space style={{ width: '100%' }}>

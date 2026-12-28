@@ -1,14 +1,21 @@
 import type { ProductPublishingPageQuery } from '../shared/types';
+import type { CatalogProductSort, LocalProductSort } from '../shared/product-catalog';
+import type { CollectionQueueSort } from '../shared/table-sort';
+import type { DraftBoxSort } from '../shared/draft-box';
 
 /** 集中声明工作台使用的 TanStack Query key。 */
 export const queryKeys = {
   draftBox: {
     account: (accountId: string) => ['draftBox', accountId] as const,
-    list: (accountId: string, filter: string, cursor: string) => ['draftBox', accountId, filter, cursor] as const,
+    list: (accountId: string, filter: string, cursor: string, sort?: DraftBoxSort) => ['draftBox', accountId, filter, cursor, sort] as const,
   },
   productAudit: {
     quota: (accountId: string) => ['productAudit', accountId, 'quota'] as const,
     runs: (accountId: string) => ['productAudit', accountId, 'runs'] as const,
+  },
+  productCatalog: {
+    products: ['productCatalog', 'products'] as const,
+    sortedProducts: (search: string, sort: CatalogProductSort) => ['productCatalog', 'products', search, sort] as const,
   },
   accounts: {
     list: ['accounts'] as const,
@@ -22,9 +29,9 @@ export const queryKeys = {
   },
   productCopy: {
     list: ['productCopy', 'list'] as const,
-    localPage: (page: number, search: string) => ['productCopy', 'list', page, search] as const,
+    localPage: (page: number, search: string, sort: LocalProductSort) => ['productCopy', 'list', page, search, sort] as const,
     batch: ['productCopy', 'batch'] as const,
-    batchPage: (page: number) => ['productCopy', 'batch', page] as const,
+    batchPage: (page: number, sort: CollectionQueueSort) => ['productCopy', 'batch', page, sort] as const,
     publishingProductOptions: ['productCopy', 'publishingProductOptions'] as const,
     publishingDraftStores: ['productCopy', 'publishingDraftStores'] as const,
     publishingDraftStoresPage: (ids: string[]) => ['productCopy', 'publishingDraftStores', ids] as const,

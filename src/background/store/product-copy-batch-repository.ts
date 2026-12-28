@@ -1,5 +1,6 @@
 import Dexie from 'dexie';
 import type { ProductCopyBatch, ProductCopyBatchItem, ProductCopyBatchPage } from '../../shared/types.ts';
+import { DEFAULT_COLLECTION_QUEUE_SORT } from '../../shared/table-sort.ts';
 import { extensionDb, type StoredCollectionQueue, type StoredCollectionQueueItem } from '../db/extension-db.ts';
 
 export const LEGACY_COLLECTION_QUEUE_KEY = 'productCopyBatch.v1';
@@ -69,7 +70,7 @@ export async function appendCollectionQueueItems(state: StoredCollectionQueue, a
   });
 }
 
-export async function readProductCopyBatchPage(requested: number): Promise<ProductCopyBatchPage> {
+export async function readProductCopyBatchPage(requested: number, sort = DEFAULT_COLLECTION_QUEUE_SORT): Promise<ProductCopyBatchPage> {
   await migrateProductCopyBatch();
   return extensionDb.transaction('r', [states, items], async () => {
     const [stored, total, pending, collecting] = await Promise.all([
@@ -77,11 +78,14 @@ export async function readProductCopyBatchPage(requested: number): Promise<Produ
     ]);
     const { id: _id, ...state } = stored!;
     const page = Math.min(Math.max(1, Number.isSafeInteger(requested) ? requested : 1), Math.max(1, Math.ceil(total / PAGE_SIZE)));
-    const rows = await items.orderBy('position').offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray();
+    // 只改变队列显示顺序，调度仍按原有入队位置取任务。
+    const ordered = items.orderBy(sort.field === 'status' ? '[status+position]' : sort.field);
+    if (sort.direction === 'desc') ordered.reverse();
+    const rows = await ordered.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray();
     return {
       ...state, pauseReason: state.pauseReason?.slice(0, 512), page, pageSize: PAGE_SIZE, total, hasWork: pending + collecting > 0,
-      items: rows.map(({ key, url, status, error, warning }) => ({
-        key, url: url.slice(0, 4096), status, error: error?.slice(0, 512), warning: warning?.slice(0, 512),
+      items: rows.map(({ key, position, url, status, error, warning }) => ({
+        key, position, url: url.slice(0, 4096), status, error: error?.slice(0, 512), warning: warning?.slice(0, 512),
       })),
     };
   });

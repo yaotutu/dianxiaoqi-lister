@@ -1,6 +1,6 @@
 import { parseEditableProduct, type EditableProduct, type ProductVersions } from '../../shared/editable-product.ts';
 import { requestWishop } from './wishop-transport.ts';
-import type { CatalogSnapshot, ProductCatalogPageResult } from '../../shared/product-catalog.ts';
+import type { CatalogProductSort, CatalogSnapshot, ProductCatalogPageResult } from '../../shared/product-catalog.ts';
 import type { ProductCopyRecord } from '../../shared/types.ts';
 import { normalizeWishopServerBaseUrl } from '../../shared/wishop-server.ts';
 import { extensionDb } from '../db/extension-db.ts';
@@ -59,10 +59,14 @@ export async function checkCloudProductAccess(): Promise<boolean> {
   return access?.enabled === true && access.catalogRead === true;
 }
 
-export function listSharedProducts(after?: string, search?: string): Promise<ProductCatalogPageResult> {
+export function listSharedProducts(after?: string, search?: string, sort?: CatalogProductSort): Promise<ProductCatalogPageResult> {
   const query = new URLSearchParams();
   if (after) query.set('after', after);
   if (search) query.set('search', search);
+  if (sort) {
+    query.set('sort', sort.field);
+    query.set('direction', sort.direction);
+  }
   return readCatalog(query.size ? `?${query}` : '');
 }
 

@@ -162,6 +162,10 @@ const migrations: Record<number, Migration> = {
   17(store) {
     return { ...store, storageVersion: 17 };
   },
+  18(store) {
+    // IndexedDB 自行补齐表格排序索引，配置键沿用原有值。
+    return { ...store, storageVersion: 18 };
+  },
 };
 
 const LEGACY_BUSINESS_KEYS = [

@@ -5,6 +5,7 @@ import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { DEFAULT_PRODUCT_COPY_PRICE_MULTIPLIER } from '../../shared/product-copy-pricing';
 import { DEFAULT_CATEGORY_DEPOSIT_LIMIT_FEN, WX_SHOP_IMAGE_LIMITS, type PublishingTemplateItem } from '../../shared/settings';
+import { compareTableNumber, compareTableText } from '../../shared/table-sort';
 
 interface TemplateFormValues {
   name: string;
@@ -186,6 +187,7 @@ export default function PublishingTemplatesCard() {
             {
               title: '模板名称',
               dataIndex: 'name',
+              sorter: (a, b) => compareTableText(a.name, b.name),
               render: (name: string, item) => (
                 <Space size="small">
                   <span>{name}</span>
@@ -196,12 +198,15 @@ export default function PublishingTemplatesCard() {
             {
               title: '价格系数',
               dataIndex: 'priceMultiplier',
+              sorter: (a, b) => a.priceMultiplier - b.priceMultiplier,
               width: 120,
               render: (value: number) => `× ${value}`,
             },
             {
               title: 'SKU 价格门槛',
+              key: 'minSkuPriceFen',
               width: 135,
+              sorter: (a, b) => compareTableNumber(a.minSkuPriceFen || undefined, b.minSkuPriceFen || undefined),
               render: (_, item) => item.minSkuPriceFen ? `¥${(item.minSkuPriceFen / 100).toFixed(2)}` : '未设置',
             },
             {

@@ -1,13 +1,14 @@
 import type { CollectionReportInput } from './collection-report.ts';
+import type { CollectionQueueSort } from './table-sort';
 import type { EditableProduct } from './editable-product.ts';
 import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
 import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
-import type { LocalProductPageQuery, LocalProductPageResult, ProductCatalogPageResult } from './product-catalog';
+import type { CatalogProductSort, LocalProductPageQuery, LocalProductPageResult, ProductCatalogPageResult } from './product-catalog';
 import type { CollectionSnapshotInput, CollectionSnapshotSegment } from './collection-snapshot-transfer';
 /** 上货工作台的全局 IPC 协议，由 extensionApi 暴露给页面。 */
-import type { DraftBoxDeleteItem, DraftBoxFilter, DraftBoxListResult } from './draft-box';
+import type { DraftBoxDeleteItem, DraftBoxFilter, DraftBoxListResult, DraftBoxSort } from './draft-box';
 import type { ProductAuditRun } from './product-audit';
 import type {
   AppSettings,
@@ -75,7 +76,8 @@ export interface RuntimeChannels {
   'productSources:remove': { args: [accountId: string, productId: string, sourceId: string]; result: ProductSourceBinding };
   'products:getQrcode': { args: [accountId: string, productId: string]; result: ProductQrcodeResult };
 
-  'draftBox:list': { args: [accountId: string, filter: DraftBoxFilter, cursor: string]; result: DraftBoxListResult };
+  'draftBox:list': { args: [accountId: string, filter: DraftBoxFilter, cursor: string, sort?: DraftBoxSort]; result: DraftBoxListResult };
+  'draftBox:refresh': { args: [accountId: string]; result: void };
   'draftBox:delete': { args: [accountId: string, ids: string[]]; result: DraftBoxDeleteItem[] };
   'productAudit:check': { args: [accountId: string, runId: string, productId: string]; result: void };
   'productAudit:quota': { args: [accountId: string]; result: import('./types').QuotaResult };
@@ -83,7 +85,7 @@ export interface RuntimeChannels {
   'productAudit:runManual': { args: [accountId: string, deleteFailedDrafts?: boolean]; result: string };
   'productAudit:stop': { args: [accountId: string, runId: string]; result: void };
   'productCopy:publication': { args: [accountId: string, copyId: string, productId: string, action: ProductCopyPublicationAction]; result: ProductCopyPublication };
-  'productCopy:getBatch': { args: [page: number]; result: import('./types.ts').ProductCopyBatchPage };
+  'productCopy:getBatch': { args: [page: number, sort?: CollectionQueueSort]; result: import('./types.ts').ProductCopyBatchPage };
   'productCopy:updateBatch': { args: [command: import('./types.ts').ProductCopyBatchCommand]; result: void };
   'shopCollection:finish': { args: [taskId: string]; result: void };
   'shopCollection:collect': { args: [command: { url: string } | { taskId: string }]; result: { taskId: string; links: string[]; reason: 'complete' | 'verification' | 'no_items' | 'unconfirmed' | 'loading_stalled' } };
@@ -93,7 +95,7 @@ export interface RuntimeChannels {
   'productLibrary:listLocal': { args: [query: LocalProductPageQuery]; result: LocalProductPageResult };
   'productLibrary:edit': { args: [id: string, updatedAt: number, content: EditableProduct]; result: void };
   'productCatalog:access': { args: []; result: boolean };
-  'productCatalog:list': { args: [after?: string, search?: string]; result: ProductCatalogPageResult };
+  'productCatalog:list': { args: [after?: string, search?: string, sort?: CatalogProductSort]; result: ProductCatalogPageResult };
   'productCatalog:import': { args: [id: string]; result: void };
   'productCopy:remove': { args: [copyId: string]; result: void };
   'productCopy:getDraftParameterOptions': { args: [accountId: string]; result: ProductCopyDraftParameterOptions };

@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Modal, Radio, Select, Space, Table, Tag, Typog
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type { Account, ProductCopyRecord, ProductCopyStoreUploadResult } from '../../shared/types';
+import { compareTableText } from '../../shared/table-sort';
 
 import StoreFreightTemplateDialog from '../store-management/StoreFreightTemplateDialog';
 
@@ -311,11 +312,14 @@ export default function StoreDraftUploadDialog({ products, source, stores, onClo
                 pagination={{ pageSize: 8, hideOnSinglePage: true }}
                 dataSource={orderedRows}
                 columns={[
-                  ...(isMultiProduct ? [{ title: '商品', dataIndex: 'productTitle', ellipsis: true }] : []),
-                  { title: '微信小店', dataIndex: 'storeName', width: 130 },
+                  ...(isMultiProduct ? [{ title: '商品', dataIndex: 'productTitle', ellipsis: true,
+                    sorter: (a: UploadTaskRow, b: UploadTaskRow) => compareTableText(a.productTitle, b.productTitle) }] : []),
+                  { title: '微信小店', dataIndex: 'storeName', width: 130, sorter: (a, b) => compareTableText(a.storeName, b.storeName) },
                   {
                     title: '结果',
+                    key: 'status',
                     width: 120,
+                    sorter: (a, b) => compareTableText(statusLabels[a.status], statusLabels[b.status]),
                     render: (_, row) => (
                       <Tag color={row.status === 'failed' ? 'error' : row.status === 'created' ? 'success' : undefined}>
                         {statusLabels[row.status]}

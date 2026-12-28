@@ -2,9 +2,13 @@ import CollectionReportDialog from './CollectionReportDialog';
 import { collectionFieldLabels } from '../../shared/product-collection-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Select, Space, Spin, Table, Tag, Typography, message } from 'antd';
 import { extensionApi } from '../../shared/extension-api';
-import { CLOUD_PRODUCT_PAGE_SIZE, type ProductLibraryRow } from '../../shared/product-catalog';
+import {
+  CATALOG_PRODUCT_SORT_FIELDS, CLOUD_PRODUCT_PAGE_SIZE, DEFAULT_CATALOG_PRODUCT_SORT, DEFAULT_LOCAL_PRODUCT_SORT,
+  LOCAL_PRODUCT_SORT_FIELDS, type CatalogProductSort, type ProductLibraryRow,
+} from '../../shared/product-catalog';
+import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { Account } from '../../shared/types';
 import { queryKeys } from '../../query/query-keys';
 import ProductEditor, { ProductVersionDiff } from './ProductEditor';
@@ -20,6 +24,12 @@ interface Props {
 
 type UploadProduct = Pick<ProductLibraryRow, 'id' | 'title'>;
 type LibraryItem = ProductLibraryRow & { draftAccountIds?: string[] };
+
+const cloudSortOptions = [
+  { value: 'collectedAt', label: '采集时间' },
+  { value: 'updatedAt', label: '更新时间' },
+  { value: 'title', label: '商品名称' },
+];
 
 async function readProductVersions(id: string, cloud: boolean) {
   // 扩展管理页有同样的服务端权限，直接复用鉴权请求，避免将整个详情跨进程回传。
@@ -50,7 +60,15 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   const [keyword, setKeyword] = useState('');
   const [search, setSearch] = useState('');
   const [localPage, setLocalPage] = useState(1);
+  const [localSort, setLocalSort] = useState(DEFAULT_LOCAL_PRODUCT_SORT);
   const [cloudPage, setCloudPage] = useState(1);
+  const [cloudSort, setCloudSort] = useState(DEFAULT_CATALOG_PRODUCT_SORT);
+
+  /** 换排序时回到第一页，当前勾选仍按商品 ID 保留。 */
+  function changeCloudSort(sort: CatalogProductSort) {
+    setCloudSort(sort);
+    setCloudPage(1);
+  }
 
   useEffect(() => {
     if (keyword.trim() === search) return;
@@ -63,8 +81,8 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   }, [keyword, search]);
 
   const products = useQuery({
-    queryKey: queryKeys.productCopy.localPage(localPage, search),
-    queryFn: () => extensionApi.productLibrary.listLocal({ page: localPage, search }),
+    queryKey: queryKeys.productCopy.localPage(localPage, search, localSort),
+    queryFn: () => extensionApi.productLibrary.listLocal({ page: localPage, search, sort: localSort }),
     placeholderData: keepPreviousData,
     enabled: !cloud,
   });
@@ -83,14 +101,20 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   }, [cloud, queryClient]);
 
   const cloudProducts = useInfiniteQuery({
-    queryKey: ['productCatalog', 'products', search],
-    queryFn: ({ pageParam }) => extensionApi.productCatalog.list(pageParam, search),
+    queryKey: queryKeys.productCatalog.sortedProducts(search, cloudSort),
+    queryFn: ({ pageParam }) => extensionApi.productCatalog.list(pageParam, search, cloudSort),
     initialPageParam: '',
     getNextPageParam: page => page.nextCursor ?? undefined,
     enabled: cloud,
     gcTime: 0,
     retry: false,
   });
+
+  // 旧服务端仍可返回原有分页，只在确认排序参数后显示排序控件。
+  const firstCloudPage = cloudProducts.data?.pages[0];
+  const appliedCloudSort = firstCloudPage?.sort;
+  const cloudSortAvailable = !firstCloudPage ||
+    (appliedCloudSort?.field === cloudSort.field && appliedCloudSort.direction === cloudSort.direction);
 
   const cloudRows = cloudProducts.isError ? [] : cloudProducts.data?.pages.flatMap(page => page.items) ?? [];
   const firstCloudRow = (cloudPage - 1) * CLOUD_PRODUCT_PAGE_SIZE;
@@ -140,6 +164,8 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
   const records: LibraryItem[] = cloud
     ? cloudRows
     : products.isPlaceholderData ? [] : products.data?.items ?? [];
+  const sort = cloud ? cloudSort : localSort;
+  const canSort = !cloud || cloudSortAvailable;
 
   // 空库、初次加载和读取失败各自显示独立状态，避免出现一张不可操作的空表。
   if (!cloud && (products.isPending || products.isError || products.data?.libraryCount === 0)) {
@@ -170,6 +196,17 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
             >
               批量上传草稿箱{selectedProducts.length > 0 ? `（${selectedProducts.length}）` : ''}
             </Button>
+            {cloud && cloudSortAvailable && (
+              <Space.Compact>
+                <Select<CatalogProductSort['field']> aria-label="云端商品排序字段" value={cloudSort.field}
+                  options={cloudSortOptions} onChange={field => changeCloudSort({ field, direction: field === 'title' ? 'asc' : 'desc' })} />
+                <Select<CatalogProductSort['direction']> aria-label="云端商品排序方向" value={cloudSort.direction}
+                  options={cloudSort.field === 'title'
+                    ? [{ value: 'asc', label: '正序' }, { value: 'desc', label: '倒序' }]
+                    : [{ value: 'desc', label: '最新优先' }, { value: 'asc', label: '最早优先' }]}
+                  onChange={direction => changeCloudSort({ ...cloudSort, direction })} />
+              </Space.Compact>
+            )}
             <Input
               aria-label={`搜索${title}`}
               placeholder="搜索商品标题或 ID"
@@ -185,6 +222,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
         )}
       >
         {(currentQuery.error || cloudStores.error) && <Alert showIcon type="error" title={(currentQuery.error ?? cloudStores.error)?.message} />}
+        {cloud && !cloudSortAvailable && <Alert type="info" title="更新服务端后可使用云端商品排序" />}
         <Table<LibraryItem>
           rowKey="id"
           size="small"
@@ -192,7 +230,18 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
           dataSource={records}
           locale={{ emptyText: search ? '没有匹配的商品' : '暂无商品' }}
           tableLayout="auto"
-          scroll={{ x: 1000 }}
+          scroll={{ x: 1120 }}
+          sortDirections={['ascend', 'descend', 'ascend']}
+          onChange={(_, _filters, sorter, action) => {
+            if (action.action !== 'sort') return;
+            if (cloud) {
+              const next = sortFromColumn(sorter, CATALOG_PRODUCT_SORT_FIELDS);
+              if (next) changeCloudSort(next);
+            } else {
+              setLocalSort(sortFromColumn(sorter, LOCAL_PRODUCT_SORT_FIELDS) ?? DEFAULT_LOCAL_PRODUCT_SORT);
+              setLocalPage(1);
+            }
+          }}
           pagination={cloud ? { current: cloudPage, pageSize: CLOUD_PRODUCT_PAGE_SIZE, showSizeChanger: false, onChange: setCloudPage } : {
             current: products.isPlaceholderData ? localPage : products.data?.page ?? localPage,
             pageSize: products.data?.pageSize ?? 10,
@@ -210,12 +259,14 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
           columns={[
             {
               title: '商品',
+              ...(canSort && serverSortColumn('title', sort)),
               ellipsis: { showTitle: false },
               render: (_, item) => <Typography.Link className="workspace-table-title" title={item.title || item.id}
                 onClick={() => setPreviewId(item.id)}>{item.title || item.id}</Typography.Link>,
             },
             {
               title: '来源商品 ID',
+              ...(!cloud && serverSortColumn('id', sort)),
               // 优先按完整 ID 与复制按钮的内容宽度分配这一列。
               width: '1%',
               render: (_, item) => <Typography.Text className="workspace-copy-id" copyable>{item.id}</Typography.Text>,
@@ -239,7 +290,14 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
             {
               title: '采集时间',
               width: 165,
+              ...(canSort && serverSortColumn('collectedAt', sort)),
               render: (_, item) => new Date(item.collectedAt || item.updatedAt).toLocaleString(),
+            },
+            {
+              title: '更新时间',
+              width: 165,
+              ...(canSort && serverSortColumn('updatedAt', sort)),
+              render: (_: unknown, item: LibraryItem) => new Date(item.updatedAt).toLocaleString(),
             },
             {
               title: '操作',
@@ -312,7 +370,7 @@ export default function ProductLibraryPage({ source, stores, onGoCollection, onG
               const latest = await queryClient.fetchQuery({
                 queryKey: versionsKey, queryFn: () => readProductVersions(preview.id, cloud), staleTime: 0,
               });
-              void queryClient.invalidateQueries({ queryKey: cloud ? ['productCatalog', 'products'] : queryKeys.productCopy.list });
+              void queryClient.invalidateQueries({ queryKey: cloud ? queryKeys.productCatalog.products : queryKeys.productCopy.list });
               if (!cloud) void queryClient.invalidateQueries({ queryKey: queryKeys.productCopy.publishingProductOptions });
               message.success('商品已保存');
               return latest.current.updatedAt;

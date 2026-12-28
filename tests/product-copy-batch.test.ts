@@ -57,6 +57,11 @@ test('migrates the legacy queue, pages by original order and retries completed i
   assert.deepEqual(secondPage.items.map(item => item.key), ['38', '39']);
   assert.equal(firstPage.total, 12);
   assert.equal(firstPage.hasWork, true);
+  const reversed = await readProductCopyBatchPage(2, { field: 'position', direction: 'desc' });
+  assert.deepEqual(reversed.items.map(item => item.key), ['10', '20']);
+  assert.deepEqual(reversed.items.map(item => item.position), [1, 0]);
+  const grouped = await readProductCopyBatchPage(1, { field: 'status', direction: 'asc' });
+  assert.deepEqual(grouped.items.slice(0, 2).map(item => item.key), ['20', '10']);
   assert.equal(firstPage.intervalMinutes, 3);
   assert.equal((await readProductCopyBatchPage(100)).page, 2);
 

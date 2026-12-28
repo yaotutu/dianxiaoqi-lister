@@ -1,7 +1,16 @@
-import type { DraftBoxDeleteItem, DraftBoxRow } from '../../shared/draft-box.ts';
+import { draftBoxStatusLabels, type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxSort } from '../../shared/draft-box.ts';
+import { compareTableText } from '../../shared/table-sort.ts';
 import type { DraftProduct } from '../../shared/types.ts';
 import type { WxShopListingClient } from '../wxshop/listing/types.ts';
 import { isFailedDraftDeletionCandidate } from '../wxshop/listing/publication.ts';
+
+/** 排序只影响摘要视图。同名或同状态时用商品 ID 确定顺序。 */
+export function sortDraftBoxRows(rows: DraftBoxRow[], filter: DraftBoxFilter, sort: DraftBoxSort): DraftBoxRow[] {
+  const direction = sort.direction === 'desc' ? -1 : 1;
+  const value = (row: DraftBoxRow) => sort.field === 'state' ? draftBoxStatusLabels[row.state] : row[sort.field];
+  return rows.filter(row => filter === 'all' || row.state === filter).sort((a, b) =>
+    direction * (compareTableText(value(a), value(b)) || compareTableText(a.productId, b.productId)));
+}
 
 /** 仅允许用户清理仍处于状态 8 的草稿，其他状态仍可浏览。 */
 export function toDraftBoxRow(draft: DraftProduct): DraftBoxRow {

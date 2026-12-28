@@ -16,6 +16,7 @@ import {
 } from '../db/publishing-index.ts';
 import { getProductCopyCreatedProduct } from '../store/product-copy-created-product-repository.ts';
 import { getProductCopyRecord } from '../store/product-copy-record-repository.ts';
+import { DEFAULT_PUBLISHING_SORT } from '../../shared/table-sort.ts';
 
 const activeAttempts = new Set<string>();
 type Identity = { accountId: string; copyId: string };
@@ -116,6 +117,7 @@ const currentStatus = (row: ProductPublishingAttempt) =>
 export async function listPublishingRecords(query: ProductPublishingPageQuery): Promise<ProductPublishingPageResult> {
   const index = extensionDb.productPublishingSummaries;
   const { accountId, copyId, status } = query;
+  const { field, direction } = query.sort ?? DEFAULT_PUBLISHING_SORT;
   return extensionDb.transaction('rw', index, async () => {
     // 浏览器关闭时来不及写完的任务只会留在 running 索引里。
     const runningIds = await index.where('status').equals('running').primaryKeys();
@@ -129,8 +131,11 @@ export async function listPublishingRecords(query: ProductPublishingPageQuery): 
     const requested = Number.isSafeInteger(query.page) ? query.page : 1;
     const page = Math.min(Math.max(1, requested), Math.max(1, Math.ceil(total / PAGE_SIZE)));
     const offset = (page - 1) * PAGE_SIZE;
-    // 只取区间中的 12 个摘要值。总条数使用索引计数，不读取记录正文。
-    const rows = await publishingRange(index, accountId, copyId, status).reverse().offset(offset).limit(PAGE_SIZE).toArray();
+    // 默认走筛选范围索引，其它排序沿对应索引过滤，不读取流水正文。
+    const ordered = field === 'updatedAt' ? publishingRange(index, accountId, copyId, status) : index.orderBy(field).filter(row =>
+      (!accountId || row.accountId === accountId) && (!copyId || row.copyId === copyId) && (!status || row.status === status));
+    if (direction === 'desc') ordered.reverse();
+    const rows = await ordered.offset(offset).limit(PAGE_SIZE).toArray();
     const items: ProductPublishingSummary[] = rows.map(row => {
       const { id, accountId, copyId, title, productId, status, publicationState, latestMessage, createdAt, updatedAt } = row;
       return { id, accountId, copyId, title, productId, status, publicationState, latestMessage, createdAt, updatedAt };

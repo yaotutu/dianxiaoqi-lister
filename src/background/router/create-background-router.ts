@@ -19,6 +19,8 @@ const FEATURE_CHANNELS = {
   'accounts:refresh': null,
   'accounts:localShops': null,
   'accounts:syncStatus': null,
+  'publishedProducts:startBackfill': null,
+  'publishedProducts:backfillStatus': null,
   'accounts:importLocal': null,
   'accounts:add': null,
   'accounts:remove': null,

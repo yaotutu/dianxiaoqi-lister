@@ -56,6 +56,7 @@ async function requestNewToken(accountId: string, config: Config, generation: nu
   let response;
   try {
     response = await axios.get(`${BASE_URL}/cgi-bin/token`, {
+      timeout: 8000,
       params: {
         grant_type: 'client_credential',
         appid: config.appId,

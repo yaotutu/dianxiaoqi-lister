@@ -115,6 +115,7 @@ export interface DraftProductSku {
 
 export interface WxShopListingClient {
   getDraftProducts(pageSize?: number, nextKey?: string): Promise<ProductListResult>;
+  getPublishedProducts(state: 'online' | 'offline', nextKey?: string): Promise<ProductListResult>;
   getProductDetail(productId: string): Promise<DraftProduct>;
   getPublication(productId: string): Promise<ProductCopyPublication>;
   isDeletableFailedDraft(productId: string): Promise<boolean>;

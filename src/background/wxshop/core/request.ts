@@ -37,13 +37,13 @@ export function createWxShopRequestClient(options: WxShopRequestClientOptions) {
     }, Number(data.errcode), data.errmsg || `${stage}失败`);
   }
 
-  async function sendWithIdentity<T>(method: WxShopHttpMethod, path: string, body: unknown, stage: string) {
+  async function sendWithIdentity<T>(method: WxShopHttpMethod, path: string, body: unknown, stage: string, signal?: AbortSignal) {
     const send = async (forceRefresh = false) => {
       const { accessToken, appId } = await getAccessTokenIdentity(accountId, forceRefresh);
       const url = appendAccessTokenToWxPath(path, accessToken);
       let response;
       try {
-        response = method === 'GET' ? await axios.get(url) : await axios.post(url, body);
+        response = method === 'GET' ? await axios.get(url) : await axios.post(url, body, signal ? { signal } : undefined);
       } catch (error) {
         throw normalizeExternalRequestError(error, {
           service: '微信小店',
@@ -62,8 +62,8 @@ export function createWxShopRequestClient(options: WxShopRequestClientOptions) {
     return send(true);
   }
 
-  async function request<T>(path: string, body: unknown, stage: string): Promise<T> {
-    return (await requestWithIdentity<T>(path, body, stage)).data;
+  async function request<T>(path: string, body: unknown, stage: string, signal?: AbortSignal): Promise<T> {
+    return (await sendWithIdentity<T>('POST', path, body, stage, signal)).data;
   }
 
   async function get<T>(path: string, stage: string): Promise<T> {

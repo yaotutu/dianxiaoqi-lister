@@ -10,6 +10,7 @@ import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { compareTableText } from '../../shared/table-sort';
 import StoreFreightTemplateDialog from './StoreFreightTemplateDialog';
+import StorePublishedProductsDialog from './StorePublishedProductsDialog';
 
 interface StoreManagementPageProps {
   accounts: Account[];
@@ -54,6 +55,7 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
   });
   const [bindOpen, setBindOpen] = useState(false);
   const [freightStore, setFreightStore] = useState<Pick<Account, 'id' | 'name'>>();
+  const [publishStore, setPublishStore] = useState<Pick<Account, 'id' | 'name'>>();
   const templates = useQueries({
     queries: accounts.map(account => ({
       queryKey: queryKeys.productCopy.defaultSettings(account.id),
@@ -172,13 +174,14 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
               {
                 title: '操作',
                 key: 'actions',
-                width: 160,
+                width: 245,
                 render: (_: unknown, record: Account) => (
                   <Space>
                   <Button size="small" onClick={() => {
                     setEditing(record);
                     setBindOpen(true);
                   }}>修改</Button>
+                  <Button size="small" onClick={() => setPublishStore(record)}>补同步历史商品</Button>
                   <Popconfirm
                     title="确定解绑该店铺？"
                     description="解绑后不能再选择该店铺上货。解绑会同步到同账号的其他设备。"
@@ -206,6 +209,7 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
       </Card>
 
       {freightStore && <StoreFreightTemplateDialog store={freightStore} onClose={() => setFreightStore(undefined)} />}
+      {publishStore && <StorePublishedProductsDialog store={publishStore} onClose={() => setPublishStore(undefined)} />}
       <Modal title="手动绑定本机店铺" open={Boolean(pendingImport)} confirmLoading={importShops.isPending}
         onCancel={() => { if (!importShops.isPending) setPendingImport(undefined); }}
         onOk={() => { if (pendingImport) importShops.mutate(pendingImport); }} okText="确认绑定">

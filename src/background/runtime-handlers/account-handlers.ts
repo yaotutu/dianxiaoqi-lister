@@ -6,6 +6,7 @@ import type { Account, Config } from '../../shared/types';
 import { getAccounts, getActiveAccountId, getConfig, setActiveAccountId } from '../store/account-repository';
 import { getAccessToken } from '../wxshop/access-token-service';
 import type { RuntimeHandlerMap } from '../router/runtime-router';
+import { getPublishedProductBackfillStatus, startPublishedProductBackfill } from '../services/published-product-sync';
 
 interface AccountHandlerDeps {
   /**
@@ -23,6 +24,8 @@ export function createAccountRuntimeHandlers(deps: AccountHandlerDeps = {}): Run
     'accounts:refresh': () => refreshCloudShops(),
     'accounts:localShops': () => listLocalShops(),
     'accounts:syncStatus': () => getShopSyncStatus(),
+    'publishedProducts:startBackfill': ([id]) => startPublishedProductBackfill(typeof id === 'string' ? id : ''),
+    'publishedProducts:backfillStatus': ([id]) => getPublishedProductBackfillStatus(typeof id === 'string' ? id : ''),
     'accounts:importLocal': args => importLocalShops(...args as [string, string[]]),
     'accounts:add': args => bindCloudShop(...args as [string, Config]),
     async 'accounts:remove'(args) {

@@ -36,6 +36,7 @@ import {
   uploadWxDraftSourceImages,
 } from './product-copy-image-transfer-service.ts';
 import { getListingSourceDestination, markListingSourceDeleted, recordListingSource } from './listing-source-sync.ts';
+import { trackPublishedProduct } from './published-product-sync.ts';
 import { getCachedWxCategoryProductRule } from './wx-category-product-rule-cache-service.ts';
 
 type ActivityRecorder = (input: Record<string, unknown>) => Promise<unknown>;
@@ -559,6 +560,9 @@ export async function createPreparedWxDraftBoxProduct(
     if (created.shopAppId && source?.sourceUrl) {
       await recordListingSource(created.shopAppId, created.productId, source, destination).catch(() => {
         logger.warn('微信草稿已创建，来源关联写入本地失败', { productId: created.productId });
+      });
+      await trackPublishedProduct(input.accountId, created.productId, undefined, created.shopAppId).catch(() => {
+        logger.warn('微信草稿已创建，正式商品回查登记失败', { productId: created.productId });
       });
     }
     dependencies.onProgress?.(`微信已返回草稿 ID ${created.productId}，正在回读并核对 SKU`);

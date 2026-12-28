@@ -6,6 +6,7 @@ import { extensionApi } from '../../shared/extension-api';
 import { DEFAULT_PUBLISHING_SORT, PUBLISHING_SORT_FIELDS } from '../../shared/table-sort';
 import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { Account, ProductPublishingStatus, ProductPublishingSummary } from '../../shared/types';
+import type { PublishedProductSyncStatus } from '../../shared/published-products';
 import ManualPublication, { publicationLabels } from '../product-copy/ManualPublication';
 
 interface Props {
@@ -20,6 +21,17 @@ const attemptLabels: Record<ProductPublishingStatus, string> = {
   interrupted: '上传中断',
   deleted: '草稿已删除',
 };
+
+function publishedSyncLabel(sync?: PublishedProductSyncStatus) {
+  if (!sync?.state) return;
+  const status = sync.state === 'online' ? '已上架' : '已下架';
+  switch (sync.phase) {
+    case 'synced': return `${status}，货源已同步`;
+    case 'missingSource': return `${status}，缺货源`;
+    case 'error': return `${status}，同步需处理`;
+    default: return `${status}，待同步`;
+  }
+}
 
 /** 上架记录页：专心展示各店铺上传流水、类目转换明细以及草稿提审/查审/删除操作。 */
 export default function ProductPublishingPage({ accounts }: Props) {
@@ -70,7 +82,10 @@ export default function ProductPublishingPage({ accounts }: Props) {
     });
     const offCollected = extensionApi.productCopy.onCompleted(refreshOptions);
     const offCurrentPage = extensionApi.productCopy.onCurrentPageSaved(refreshOptions);
-    return () => { offPublishing(); offCollected(); offCurrentPage(); };
+    const offSync = extensionApi.publishedProducts.onChanged(() => {
+      void client.invalidateQueries({ queryKey: ['productCopy', 'publishingRecords'] });
+    });
+    return () => { offPublishing(); offCollected(); offCurrentPage(); offSync(); };
   }, [client]);
 
   const record = detail.data;
@@ -170,9 +185,12 @@ export default function ProductPublishingPage({ accounts }: Props) {
               width: 118,
               render: (_, item) => {
                 const state = item.status === 'created' ? item.publicationState : undefined;
-                return <Tag color={item.status === 'failed' || state === 'rejected' ? 'error'
+                const formal = item.publishedSync?.state;
+                return <Tag color={formal === 'online' ? 'success' : formal === 'offline' ? undefined
+                  : item.status === 'failed' || state === 'rejected' ? 'error'
                   : item.status === 'running' ? 'processing' : state === 'online' ? 'success' : undefined}>
-                  {state ? publicationLabels[state] : attemptLabels[item.status]}
+                  {formal ? (formal === 'online' ? '已确认正式上架' : '已确认下架')
+                    : state ? publicationLabels[state] : attemptLabels[item.status]}
                 </Tag>;
               },
             },
@@ -180,7 +198,7 @@ export default function ProductPublishingPage({ accounts }: Props) {
               title: '当前步骤 / 结果',
               width: 270,
               ellipsis: true,
-              render: (_, item) => item.latestMessage || '—',
+              render: (_, item) => publishedSyncLabel(item.publishedSync) || item.latestMessage || '—',
             },
             { title: '操作时间', width: 165, ellipsis: true, ...serverSortColumn('createdAt', sort), render: (_, item) => new Date(item.createdAt).toLocaleString('zh-CN') },
             { title: '更新时间', width: 165, ellipsis: true, ...serverSortColumn('updatedAt', sort), render: (_, item) => new Date(item.updatedAt).toLocaleString('zh-CN') },
@@ -209,6 +227,9 @@ export default function ProductPublishingPage({ accounts }: Props) {
           </Typography.Text>}
           {record.status === 'interrupted' && <Alert type="warning" title="上传过程中断，最终结果未确认" />}
           {record.error && <Alert type="error" title={record.error} />}
+          {publishedSyncLabel(record.publishedSync) &&
+            <Alert type={record.publishedSync?.issue ? 'warning' : 'info'} title={publishedSyncLabel(record.publishedSync)}
+              description={record.publishedSync?.issue} />}
           {record.template && <Typography.Text>上架模板{record.template.name ? `（${record.template.name}）` : ''} · 价格系数 {record.template.priceMultiplier}
             {record.template.expressTemplateId ? ` · 运费模板 ID ${record.template.expressTemplateId}` : ''}</Typography.Text>}
           {record.categoryConversion && <details>
@@ -280,7 +301,8 @@ export default function ProductPublishingPage({ accounts }: Props) {
               : event.message,
           }))} />
           {record.draft && <ManualPublication key={record.id} draft={record.draft}
-            verified={record.draft.skuVerified === true} publication={record.draft.publication} />}
+            verified={record.draft.skuVerified === true} publication={record.draft.publication}
+            formalState={record.publishedSync?.state} />}
         </Space>}
       </Drawer>
     </div>

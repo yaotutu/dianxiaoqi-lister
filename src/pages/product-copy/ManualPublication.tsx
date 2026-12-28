@@ -10,10 +10,11 @@ export const publicationLabels: Record<ProductCopyPublication['state'], string> 
 };
 
 /** 只由按钮发起操作；平台审核后的自动流转不会触发第二次写入。 */
-export default function ManualPublication({ draft, verified, publication }: {
+export default function ManualPublication({ draft, verified, publication, formalState }: {
   draft: { accountId: string; copyId: string; productId: string };
   verified: boolean;
   publication?: ProductCopyPublication;
+  formalState?: 'online' | 'offline';
 }) {
   const client = useQueryClient();
   const operation = useMutation({
@@ -26,18 +27,18 @@ export default function ManualPublication({ draft, verified, publication }: {
     ]),
   });
   const current = publication ?? operation.data;
-  const state = current?.state;
+  const state = formalState === 'online' ? 'online' : current?.state;
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
       <Alert
-        type={state === 'online' ? 'success' : state === 'rejected' ? 'error' : 'info'}
-        title={state ? publicationLabels[state] : '草稿已创建，尚未查询审核状态'}
-        description={current?.auditRemark ?? '提交审核是微信小店的上架申请。审核后可手动查询或确认是否已在线销售。'}
+        type={formalState === 'offline' ? 'info' : state === 'online' ? 'success' : state === 'rejected' ? 'error' : 'info'}
+        title={formalState === 'offline' ? '已确认下架' : state ? publicationLabels[state] : '草稿已创建，尚未查询审核状态'}
+        description={current?.auditRemark ?? '微信审核后，插件会在浏览器运行时回查上线状态，也可手动查询。'}
       />
       {!verified && <Alert type="warning" title="逐 SKU 对账未通过，不能提审" />}
       {operation.error && <Alert type="error" title={operation.error.message} />}
       <Space wrap>
-        <Button type="primary" disabled={!verified || operation.isPending || (state !== undefined && state !== 'draft')}
+        <Button type="primary" disabled={!verified || Boolean(formalState) || operation.isPending || (state !== undefined && state !== 'draft')}
           onClick={() => operation.mutate('submit')}>提交审核</Button>
         <Button disabled={operation.isPending} onClick={() => operation.mutate('check')}>查询审核状态</Button>
         <Button disabled={operation.isPending || (state !== 'approved' && state !== 'online')}

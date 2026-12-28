@@ -38,3 +38,11 @@ test('平台拒绝时不把申请当作审核中', async () => {
     submitProductAudit: async () => ({ errcode: 10020038, errmsg: '缺少 SKU' }),
   }, '123', 'submit'), /10020038/);
 });
+
+test('正式商品取微信线上标题，未上架的草稿不能生成已发布商品', () => {
+  assert.equal(resolvePublicationStatus(undefined, { status: 5, edit_status: 4 }).publishedProduct, undefined);
+  assert.deepEqual(resolvePublicationStatus({ title: ' 微信正式标题 ', status: 5 }, { status: 0, edit_status: 2 }).publishedProduct,
+    { title: '微信正式标题', state: 'online' });
+  assert.deepEqual(resolvePublicationStatus({ title: '历史标题', status: 14 }, undefined).publishedProduct,
+    { title: '历史标题', state: 'offline' });
+});

@@ -13,6 +13,7 @@ import { installRuntimeHandlers } from '../src/background/handlers';
 import { installShopCollectionCleanup } from '../src/background/services/shop-collection-service';
 import { installShopBindingSync } from '../src/background/services/shop-binding-service';
 import { installListingSourceSync } from '../src/background/services/listing-source-sync';
+import { installPublishedProductSync } from '../src/background/services/published-product-sync';
 import { installProductCatalogSync } from '../src/background/services/product-catalog-sync';
 import { installProductCopyBatch } from '../src/background/services/product-copy-batch-service';
 import { installProductCopyTabCleanup } from '../src/background/services/product-copy-session-service';
@@ -29,6 +30,7 @@ export default defineBackground(() => {
   installProductCopyBatch();
   installProductCatalogSync();
   installListingSourceSync();
+  installPublishedProductSync();
   installShopBindingSync();
   installShopCollectionCleanup();
 

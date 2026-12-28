@@ -173,14 +173,14 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     component: 'WxShopListingClient',
   });
 
-  async function getDraftProducts(pageSize = 30, nextKey = ''): Promise<ProductListResult> {
+  async function listProducts(status: 0 | 5 | 11, pageSize: number, nextKey: string): Promise<ProductListResult> {
     const path = '/channels/ec/product/list/get';
-    const stage = '获取草稿商品列表';
+    const stage = status === 0 ? '获取草稿商品列表' : '获取正式商品列表';
     const data = await wxshop.request<any>(path, {
       page_size: Math.min(pageSize, 30),
       next_key: nextKey || undefined,
-      status: 0,
-    }, stage);
+      status,
+    }, stage, status === 0 ? undefined : AbortSignal.timeout(8000));
 
     if (data.errcode && data.errcode !== 0) {
       wxshop.throwWxApiError(path, stage, data);
@@ -193,16 +193,20 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
     };
   }
 
+  const getDraftProducts = (pageSize = 30, nextKey = '') => listProducts(0, pageSize, nextKey);
+  const getPublishedProducts = (state: 'online' | 'offline', nextKey = '') =>
+    listProducts(state === 'online' ? 5 : 11, 30, nextKey);
+
   /** 同时读取线上和草稿版本，用于发布状态及删除安全校验。 */
   async function getProductVersions(productId: string) {
     const path = '/channels/ec/product/get';
     const stage = '查询商品发布状态';
     const data = await wxshop.request<{
       errcode?: number; errmsg?: string;
-      product?: { product_id?: string | number; status?: number };
+      product?: { product_id?: string | number; status?: number; title?: string };
       edit_product?: { product_id?: string | number; status?: number; edit_status?: number };
       audit_info?: { audit_remark?: string };
-    }>(path, { product_id: productId, data_type: 3 }, stage);
+    }>(path, { product_id: productId, data_type: 3 }, stage, AbortSignal.timeout(8000));
     if (data.errcode) wxshop.throwWxApiError(path, stage, data);
     for (const product of [data.product, data.edit_product]) {
       if (product && String(product.product_id) !== productId) throw new Error('微信返回的商品 ID 不匹配');
@@ -705,6 +709,7 @@ export function createWxShopListingClient(accountId: string, domain: ActivityLog
 
   return {
     getDraftProducts,
+    getPublishedProducts,
     getProductDetail,
     getPublication,
     isDeletableFailedDraft,

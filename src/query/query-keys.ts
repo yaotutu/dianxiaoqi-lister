@@ -21,6 +21,9 @@ export const queryKeys = {
     list: ['accounts'] as const,
     active: ['accounts', 'active'] as const,
   },
+  publishedProducts: {
+    backfill: (accountId: string) => ['publishedProducts', 'backfill', accountId] as const,
+  },
   config: {
     item: (accountId: string) => ['config', accountId] as const,
   },

@@ -11,6 +11,7 @@ import { decideProductAuditFailure } from '../modules/product-audit-failure-poli
 import { DEFAULT_PRODUCT_AUDIT_FAILURE_RULES } from '../store/core.ts';
 import { deleteStoreFailedDraft } from './failed-draft-cleanup.ts';
 import { recordPublishingChange } from './product-copy-publishing-records.ts';
+import { trackPublishedProduct } from './published-product-sync.ts';
 
 /** 单条入口与批量任务共用店铺写锁，避免两个页面同时向同一店铺提交。 */
 const active = new Map<string, { controller: AbortController; runId?: string }>();
@@ -57,16 +58,28 @@ async function auditPublication(
   const { current, blocked } = await localOrigin(accountId, productId);
   const writeInProgress = active.has(accountId);
   const api = await getListingClient(accountId, 'productAudit');
+  let submitted = false;
+  const track = (publication: Awaited<ReturnType<typeof api.getPublication>>) =>
+    trackPublishedProduct(accountId, productId, publication).catch(() => {});
   const perform = async () => {
     if (action === 'submit' && blocked) throw new Error(blocked);
-    return runPublicationAction(api, productId, action, onSubmit);
+    return runPublicationAction(api, productId, action, async () => {
+      onSubmit?.();
+      submitted = true;
+      // 先登记回查，浏览器中断或微信响应超时也能恢复。
+      if (current) await track({ state: 'unknown', status: null, editStatus: null });
+    });
   };
   const publication = await perform().catch(async error => {
+    const uncertain = submitted && !(error instanceof ProductAuditSubmissionError);
     if (current && action === 'submit') {
-      await recordPublishingChange(current, `提审未完成：${auditErrorMessage(error)}`).catch(() => {});
+      await recordPublishingChange(current, uncertain ? '提审结果待确认，后台将回查微信状态'
+        : `提审未完成：${auditErrorMessage(error)}`).catch(() => {});
     }
+    if (uncertain) throw new Error('提审结果待确认，请先查询微信审核状态', { cause: error });
     throw error;
   });
+  if (current || publication.publishedProduct) await track(publication);
   // 可随时查微信状态。批量提交期间的只读查询避免覆盖本地提审回写。
   if (current && (action === 'submit' || (!writeInProgress && !active.has(accountId)))) {
     await saveProductCopyPublication(accountId, current.copyId, productId, publication);

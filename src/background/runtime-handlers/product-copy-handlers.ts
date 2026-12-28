@@ -9,6 +9,7 @@ import { discardCollectionSnapshot, stageCollectionSnapshot, takeCollectionSnaps
 import { ensureListingCategory } from '../services/listing-category-admission.ts';
 import { checkCloudProductAccess, getCloudProduct, readCatalogImageByHash, importSharedProduct, listSharedProducts } from '../services/product-catalog-client.ts';
 import { getPublishingDraftStores, getPublishingRecord, searchPublishingProducts, listPublishingRecords, recordPublishingChange, runDraftPublishingAttempt } from '../services/product-copy-publishing-records.ts';
+import { getPublishedProductStatuses } from '../services/published-product-sync.ts';
 import { collectShopLinks, finishShopCollection } from '../services/shop-collection-service.ts';
 import { updateProductCopyBatch } from '../services/product-copy-batch-service.ts';
 import { readProductCopyBatchPage } from '../store/product-copy-batch-repository.ts';
@@ -141,11 +142,17 @@ export function createProductCopyRuntimeHandlers(
     async 'productCopy:listPublishingRecords'([input]) {
       if (!input || typeof input !== 'object') throw new Error('上架记录分页参数无效');
       const { page, accountId, copyId, status, sort } = input as ProductPublishingPageQuery;
-      return listPublishingRecords({ page, status, accountId: typeof accountId === 'string' ? accountId : undefined,
+      const result = await listPublishingRecords({ page, status, accountId: typeof accountId === 'string' ? accountId : undefined,
         copyId: typeof copyId === 'string' ? copyId : undefined, sort: readTableSort(sort, PUBLISHING_SORT_FIELDS) });
+      // 只补当前页的同步状态。同步队列读失败时仍可查看既有上架历史。
+      const states = await getPublishedProductStatuses(result.items).catch(() => []);
+      return { ...result, items: result.items.map((item, index) => ({ ...item, publishedSync: states[index] })) };
     },
     async 'productCopy:getPublishingRecord'([id]) {
-      return typeof id === 'string' ? getPublishingRecord(id) : null;
+      const record = typeof id === 'string' ? await getPublishingRecord(id) : null;
+      if (!record) return null;
+      const [publishedSync] = await getPublishedProductStatuses([record]).catch(() => []);
+      return { ...record, publishedSync };
     },
     async 'productCopy:searchPublishingProducts'([search, accountId]) {
       return searchPublishingProducts(typeof search === 'string' ? search.slice(0, 512) : '',

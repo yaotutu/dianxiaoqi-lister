@@ -91,6 +91,11 @@ function onRuntimeEvent<T>(event: string, callback: (payload: T) => void): () =>
 }
 
 export const extensionApi = {
+  publishedProducts: {
+    startBackfill: (accountId: string) => invoke('publishedProducts:startBackfill', accountId),
+    backfillStatus: (accountId: string) => invoke('publishedProducts:backfillStatus', accountId),
+    onChanged: (callback: () => void) => onRuntimeEvent('publishedProducts:changed', callback),
+  },
   draftBox: {
     list: (accountId: string, filter: DraftBoxFilter, cursor: string, sort?: DraftBoxSort) => invoke('draftBox:list', accountId, filter, cursor, sort),
     refresh: (accountId: string) => invoke('draftBox:refresh', accountId),

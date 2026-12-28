@@ -188,6 +188,8 @@ export interface ProductCopyPublication {
   status: number | null;
   editStatus: number | null;
   auditRemark?: string;
+  /** 微信正式版本的标题与上下架状态。审核中的草稿不提供此字段。 */
+  publishedProduct?: { title: string; state: 'online' | 'offline' };
 }
 
 export type ProductCopyPublicationAction = 'check' | 'submit';
@@ -627,6 +629,7 @@ export interface ProductPublishingAttempt {
 
 export interface ProductPublishingRecord extends ProductPublishingAttempt {
   draft?: ProductCopyCreatedProductRecord;
+  publishedSync?: import('./published-products').PublishedProductSyncStatus;
 }
 
 /** 列表只跨 IPC 传输当前页所需字段。 */
@@ -638,6 +641,7 @@ export interface ProductPublishingSummary {
   productId?: string;
   status: ProductPublishingStatus;
   publicationState?: ProductCopyPublication['state'];
+  publishedSync?: import('./published-products').PublishedProductSyncStatus;
   latestMessage?: string;
   createdAt: number;
   updatedAt: number;

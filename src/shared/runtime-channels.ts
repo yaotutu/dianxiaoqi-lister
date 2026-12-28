@@ -61,6 +61,8 @@ export interface RuntimeChannels {
   'accounts:refresh': { args: []; result: void };
   'accounts:localShops': { args: []; result: { userId: string; scope: string; shops: { id: string; name: string; appId: string }[] } };
   'accounts:syncStatus': { args: []; result: ShopSyncStatus };
+  'publishedProducts:startBackfill': { args: [accountId: string]; result: void };
+  'publishedProducts:backfillStatus': { args: [accountId: string]; result: import('./published-products').PublishedProductBackfillStatus | null };
   'accounts:importLocal': { args: [scope: string, ids: string[]]; result: LocalShopImportResult };
   'accounts:list': { args: []; result: Account[] };
   'accounts:add': { args: [name: string, config: Config]; result: Account };

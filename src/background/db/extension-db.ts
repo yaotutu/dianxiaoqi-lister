@@ -4,6 +4,7 @@ import type { ShopScope } from '../../shared/shop-binding';
 import type { ListingSourceSyncRecord } from '../../shared/listing-source';
 import type { ProductCatalogSubmission, ProductLibraryRow } from '../../shared/product-catalog';
 import type { ProductAuditRun } from '../../shared/product-audit';
+import type { PublishedProductBackfillRun, PublishedProductTask } from '../../shared/published-products';
 import Dexie, { type Table } from 'dexie';
 import { upgradePublishingIndex, type PublishingIndex } from './publishing-index.ts';
 import { upgradeLocalProductSummaries, type StoredLocalProduct } from './product-library-index.ts';
@@ -126,6 +127,8 @@ export class ExtensionDb extends Dexie {
   collectionEvidence!: Table<CollectionEvidenceRecord, string>;
   diagnosticLogs!: Table<DiagnosticEntry, number>;
   productAuditRuns!: Table<ProductAuditRun, string>;
+  publishedProductTasks!: Table<PublishedProductTask, [string, string]>;
+  publishedProductBackfills!: Table<PublishedProductBackfillRun, string>;
 
   constructor() {
     super(EXTENSION_DB_NAME);
@@ -172,6 +175,10 @@ export class ExtensionDb extends Dexie {
     this.version(13).stores({
       productLibrarySummaries: 'id, updatedAt, collectedAt, title',
       productPublishingSummaries: 'id, *listKeys, status, draftKey, [accountId+copyId], [copyId+status+accountId], createdAt, copyId, title',
+    });
+    this.version(14).stores({
+      publishedProductTasks: '[shopScope+productId], [context+nextAt], [runId+phase]',
+      publishedProductBackfills: 'shopScope, [context+nextAt]',
     });
   }
 }

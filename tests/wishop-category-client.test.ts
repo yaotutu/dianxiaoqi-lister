@@ -7,6 +7,7 @@ import {
   resolveWishopCategoryDetail,
   testWishopServerConnection,
 } from '../src/background/services/wishop-category-client.ts';
+import { requestWishop } from '../src/background/services/wishop-transport.ts';
 import { DEFAULT_APP_SETTINGS, normalizeWishopServerSettings, type AppSettings } from '../src/shared/settings.ts';
 import {
   getWishopServerOriginPattern,
@@ -213,6 +214,23 @@ test('category matching preserves timeout and network failure causes', async () 
   }), /微信小店类目匹配超时.*265 秒/);
   await assert.rejects(() => resolveWishopCategory(product, {
     getSettings: mockSettings(),
-    fetch: async () => { throw new Error('云服务加密入口返回 HTTP 502'); },
-  }), /微信小店类目匹配请求失败.*HTTP 502/);
+    fetch: async () => { throw new Error('网络请求失败'); },
+  }), /微信小店类目匹配请求失败.*网络请求失败/);
+});
+
+test('cloud transport preserves the structured HTTP error from the encrypted entry point', async context => {
+  const body = { error: { code: 'PAYLOAD_TOO_LARGE', message: '请求体超过大小限制' }, requestId: 'req-transport-413' };
+  context.mock.method(globalThis, 'fetch', async (url: URL) => {
+    assert.equal(url.pathname, '/transport/v1');
+    return Response.json(body, { status: 413, headers: { 'X-Request-Id': body.requestId } });
+  });
+  const response = await requestWishop('http://127.0.0.1:3430/v1/wx/category/resolve', {
+    method: 'POST', headers: { Authorization: 'Bearer test-token' }, body: '{}',
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), body);
+  await assert.rejects(() => resolveWishopCategory(sampleProductCopyRecord({ title: '测试商品' }), {
+    getSettings: mockSettings(),
+    fetch: requestWishop,
+  }), /微信小店类目匹配失败：请求体超过大小限制.*req-transport-413/);
 });

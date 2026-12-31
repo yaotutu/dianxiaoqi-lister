@@ -102,12 +102,12 @@ async function deliver(task: ProductCatalogSubmission, connection: NonNullable<A
     }
     status = response.status;
     const payload = await response.json().catch(() => undefined) as
-      { requestId?: string; code?: string; error?: { code?: string; message?: string } } | undefined;
+      { requestId?: string; error?: { code?: string; message?: string } } | undefined;
     const field = /^商品快照字段无效：([\w.]+)$/u.exec(payload?.error?.message ?? '')?.[1]
       ?? /^请求参数不合法：([\w.]+):/u.exec(payload?.error?.message ?? '')?.[1];
     await logger.warn('云商品上传被拒绝', {
       ...trace, status, requestId: payload?.requestId ?? response.headers.get('X-Request-Id'),
-      errorCode: payload?.error?.code ?? payload?.code, field,
+      errorCode: payload?.error?.code, field,
     });
     if (status === 429) {
       const seconds = Number(response.headers.get('Retry-After')) || 60;

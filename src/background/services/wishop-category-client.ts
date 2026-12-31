@@ -23,7 +23,7 @@ export interface WishopClientDependencies {
 }
 
 interface ServerErrorPayload {
-  error?: { code?: unknown; message?: unknown } | unknown;
+  error?: unknown;
   requestId?: unknown;
 }
 
@@ -90,15 +90,13 @@ async function postModelRequest(fetcher: typeof fetch, url: string, token: strin
   }
 }
 
-/** 统一解析店小七服务端错误响应体（兼容新结构 { error: { code, message }, requestId }）。 */
+/** 按店小七错误契约读取业务信息及追踪编号。 */
 function formatServerError(response: Response, payload: unknown, prefix: string): Error {
   const record = (payload && typeof payload === 'object' ? payload : null) as ServerErrorPayload | null;
   const nestedError = record?.error && typeof record.error === 'object'
     ? (record.error as { code?: unknown; message?: unknown })
     : null;
-  const serverMessage = typeof nestedError?.message === 'string'
-    ? nestedError.message
-    : (typeof record?.error === 'string' ? record.error : undefined);
+  const serverMessage = typeof nestedError?.message === 'string' ? nestedError.message : undefined;
 
   const requestId = typeof record?.requestId === 'string'
     ? record.requestId

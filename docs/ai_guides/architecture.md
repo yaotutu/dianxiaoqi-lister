@@ -16,6 +16,14 @@ Runtime IPC 必须保持类型化。每个新增 channel 都必须添加到 `Run
 
 前端必须保持为意图表达层和结果渲染层。涉及业务数据的筛选、排序、聚合、派生状态、分页、权限判断、持久化写入和跨模块一致性规则时，应先抽象为共享类型和查询/命令参数，再由 background 的 router、runtime handler、service、domain 或 store 层统一执行。前端组件可以维护控件输入、弹窗开关、当前选中项等轻量 UI 状态，但不得在组件里对业务数据做权威重排、二次过滤、静默改写或维护另一套业务事实来源。页面拿到什么结构化数据就渲染什么；需要改变数据呈现时，应改变查询模型或后端领域模型，而不是在 UI 中临时补逻辑。
 
+## 工作台导航
+
+左侧导航的单一事实来源是 `src/components/workspace-navigation.tsx`。一级节点是可折叠分组，二级及更深层节点才是实际页面入口；`Layout.tsx` 只把树形配置转换为 Ant Design Menu，不承载业务页面。
+
+「高级功能」是一个一级分组，退货通知等具体功能都是它的二级页面。功能之间只在左侧切换，右侧不出现功能标题或页内切换器。
+
+右侧 `workspace-content` 只渲染当前模块，不再放置页面标题栏、导航按钮或全局状态标签。服务端与淘宝登录状态固定在侧边栏底部。新增页面时只追加导航节点和对应的渲染分支，不要把页面内容塞进导航配置。
+
 ## 存储与前端缓存
 
 存储使用 `chrome.storage.local`，并通过版本化 migration 管理。持久化数据迁移放在 `src/background/store/migrations.ts`，变更持久化 schema 时同步提升 `src/background/store/core.ts` 中的 `CURRENT_STORAGE_VERSION`。不要在 UI 组件或无关 service 中静默改写已持久化的账号数据结构。

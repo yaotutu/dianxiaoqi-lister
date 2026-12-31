@@ -53,6 +53,11 @@ export const queryKeys = {
   activityLogs: {
     list: ['activityLogs'] as const,
   },
+  returnNotifications: {
+    settings: (scope: import('../shared/shop-binding').ShopScope) => ['returnNotifications', scope.baseUrl, scope.userId] as const,
+    qqBinding: (scope: import('../shared/shop-binding').ShopScope, sessionId: string) =>
+      ['returnNotifications', scope.baseUrl, scope.userId, 'qqBinding', sessionId] as const,
+  },
   wishopServer: {
     profile: (baseUrl: string, userId: string) => ['wishopServer', 'profile', baseUrl, userId] as const,
   },

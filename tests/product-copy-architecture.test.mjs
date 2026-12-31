@@ -17,6 +17,7 @@ test('Taobao content entrypoint is named for shared Taobao workflows', () => {
 
 test('product collection, library, publishing records, and settings form a single clean pipeline', () => {
   const layout = source('src/components/Layout.tsx');
+  const navigation = source('src/components/workspace-navigation.tsx');
   const preferences = source('src/stores/dashboard-ui-preferences-store.ts');
   const collectionPage = source('src/pages/product-collection/ProductCollectionPage.tsx');
   const libraryPage = source('src/pages/product-library/ProductLibraryPage.tsx');
@@ -27,10 +28,13 @@ test('product collection, library, publishing records, and settings form a singl
   assert.doesNotMatch(layout, /ProductCopyPage/);
   assert.match(layout, /<WishopServerIndicator/);
   assert.match(layout, /<TaobaoLoginIndicator \/>/);
+  assert.match(layout, /workspace-sidebar-footer/);
+  assert.doesNotMatch(layout, /AntLayout\.Header|workspace-header/);
   assert.doesNotMatch(layout, /目标店铺/);
-  assert.match(layout, /\{ key: 'productCollection', label: '商品采集' \}/);
-  assert.match(layout, /\{ key: 'productLibrary', label: '商品库' \}/);
-  assert.match(layout, /\{ key: 'productPublishing', label: '上架记录' \}/);
+  assert.match(navigation, /label: '商品管理'/);
+  assert.match(navigation, /key: 'productCollection', label: '商品采集'/);
+  assert.match(navigation, /key: 'productLibrary', label: '商品库'/);
+  assert.match(navigation, /key: 'productPublishing', label: '上架记录'/);
   assert.match(layout, /<ProductCollectionPage/);
   assert.match(layout, /<ProductLibraryWorkspace/);
   assert.match(layout, /<ProductPublishingPage/);

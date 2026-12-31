@@ -8,7 +8,7 @@ import type { TaobaoLoginSnapshot, TaobaoLoginState } from '../shared/types';
  *
  * 职责：
  * 1. 维护后台登录态快照（订阅 taobaoLogin:changed 事件 + 启动时拉一次），
- *    驱动 Header 上的登录态指示器（绿/红/灰）。
+ *    驱动侧边栏底部的登录态指示器（绿/红/灰）。
  * 2. 当变为 logged-out 时弹 Modal，引导用户去登录（按钮调用后台打开淘宝登录页）。
  * 3. 暴露 useTaobaoLogin，供各页面读取登录态、手动复检、识别登录拦截错误。
  *
@@ -101,16 +101,16 @@ export const TaobaoLoginProvider: React.FC<{ children: React.ReactNode }> = ({ c
 };
 
 /**
- * Header 上的登录态指示器小标签。绿=已登录，红=未登录，灰=检测中。
- * 点击可手动复检。放在 Layout 的 Header 版本号旁边。
+ * 侧边栏底部的登录态指示器小标签。绿=已登录，红=未登录，灰=检测中。
+ * 点击可手动复检。
  */
 export const TaobaoLoginIndicator: React.FC = () => {
   const { state, refresh } = useTaobaoLogin();
   if (state === 'logged-in') {
-    return <Tag color="success" style={{ marginLeft: 8, cursor: 'pointer' }} onClick={refresh}>淘宝已登录</Tag>;
+    return <Tag color="success" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝已登录</Tag>;
   }
   if (state === 'logged-out') {
-    return <Tag color="error" style={{ marginLeft: 8, cursor: 'pointer' }} onClick={refresh}>淘宝未登录</Tag>;
+    return <Tag color="error" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝未登录</Tag>;
   }
-  return <Tag color="default" style={{ marginLeft: 8, cursor: 'pointer' }} onClick={refresh}>淘宝检测中</Tag>;
+  return <Tag color="default" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝检测中</Tag>;
 };

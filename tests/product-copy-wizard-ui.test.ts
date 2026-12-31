@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 const layoutSource = readFileSync(resolve(import.meta.dirname, '../src/components/Layout.tsx'), 'utf8');
+const navigationSource = readFileSync(resolve(import.meta.dirname, '../src/components/workspace-navigation.tsx'), 'utf8');
 const collectionSource = readFileSync(resolve(import.meta.dirname, '../src/pages/product-collection/ProductCollectionPage.tsx'), 'utf8');
 const librarySource = readFileSync(resolve(import.meta.dirname, '../src/pages/product-library/ProductLibraryPage.tsx'), 'utf8');
 const uploadDialogSource = readFileSync(resolve(import.meta.dirname, '../src/pages/product-library/StoreDraftUploadDialog.tsx'), 'utf8');
@@ -13,19 +14,22 @@ const parameterOptionsSource = readFileSync(resolve(import.meta.dirname, '../src
 const listingClientSource = readFileSync(resolve(import.meta.dirname, '../src/background/wxshop/listing/api.ts'), 'utf8');
 
 test('dashboard exposes collection, publishing, and manual audit workflow without legacy modules or global target shop selector', () => {
-  const moduleListMatch = layoutSource.match(/const MODULES:[\s\S]*?=\s*\[([\s\S]*?)\];/);
-  assert.ok(moduleListMatch, 'Layout should declare a MODULES list');
-  const moduleList = moduleListMatch![1];
-  assert.match(moduleList, /key: 'productCollection', label: '商品采集'/);
-  assert.match(moduleList, /key: 'productLibrary', label: '商品库'/);
-  assert.match(moduleList, /key: 'productPublishing', label: '上架记录'/);
-  assert.match(moduleList, /key: 'productAudit', label: '商品提审'/);
-  assert.match(moduleList, /key: 'storeManagement', label: '店铺管理'/);
-  assert.match(moduleList, /key: 'settings', label: '设置'/);
-  assert.doesNotMatch(moduleList, /key: 'orders'/);
-  assert.doesNotMatch(moduleList, /key: 'commonFunctions'/);
-  assert.doesNotMatch(moduleList, /key: 'scheduledJobs'/);
-  assert.doesNotMatch(moduleList, /key: 'violation'/);
+  assert.match(navigationSource, /label: '商品管理'/);
+  assert.match(navigationSource, /label: '店铺运营'/);
+  assert.match(navigationSource, /label: '工具与设置'/);
+  assert.match(navigationSource, /key: 'productCollection', label: '商品采集'/);
+  assert.match(navigationSource, /key: 'productLibrary', label: '商品库'/);
+  assert.match(navigationSource, /key: 'productPublishing', label: '上架记录'/);
+  assert.match(navigationSource, /key: 'productAudit', label: '商品提审'/);
+  assert.match(navigationSource, /key: 'storeManagement', label: '店铺管理'/);
+  assert.match(navigationSource, /label: '高级功能'[\s\S]*key: 'returnNotifications', label: '退货通知'/);
+  assert.match(navigationSource, /key: 'diagnostics', label: '诊断日志'/);
+  assert.match(navigationSource, /key: 'settings', label: '设置'/);
+  assert.doesNotMatch(navigationSource, /key: 'orders'/);
+  assert.doesNotMatch(navigationSource, /key: 'commonFunctions'/);
+  assert.doesNotMatch(navigationSource, /key: 'scheduledJobs'/);
+  assert.doesNotMatch(navigationSource, /key: 'violation'/);
+  assert.doesNotMatch(layoutSource, /AntLayout\.Header|workspace-header/);
   assert.doesNotMatch(layoutSource, /ActivityLogDrawer|NotificationCenter|目标店铺/);
 });
 
@@ -74,7 +78,7 @@ test('商品提审保留手动启动，执行记录按日期分组并逐条显�
 
 test('the shared product library only exposes the cloud tab after checking access', () => {
   const cloudPage = readFileSync(new URL('../src/pages/product-library/ProductLibraryWorkspace.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(layoutSource, /key: 'cloudProducts'/);
+  assert.doesNotMatch(navigationSource, /key: 'cloudProducts'/);
   assert.match(cloudPage, /key: 'local', label: '本地商品'/);
   assert.match(cloudPage, /extensionApi\.productCatalog\.access/);
   assert.match(cloudPage, /access\.data === true[\s\S]*canReadCloud[\s\S]*source="cloud"/);

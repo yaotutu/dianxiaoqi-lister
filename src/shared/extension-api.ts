@@ -3,6 +3,8 @@ import type { CollectionQueueSort } from './table-sort';
 import { COLLECTION_SEGMENT_LENGTH, MAX_COLLECTION_SNAPSHOT_LENGTH, type CollectionSnapshotInput } from './collection-snapshot-transfer.ts';
 import type { CatalogProductSort, LocalProductPageQuery } from './product-catalog';
 import type { EditableProduct } from './editable-product.ts';
+import type { ShopScope } from './shop-binding';
+import type { ReturnNotificationChannelInput, ReturnNotificationInput } from './return-notifications';
 import type { UserModelInput } from './user-model';
 import type { DiagnosticFilter } from './diagnostic-log';
 /** 上货工作台的类型化 IPC 调用和事件订阅。 */
@@ -244,6 +246,14 @@ export const extensionApi = {
     openLoginPage: (): Promise<void> => invoke('taobaoLogin:openLoginPage'),
     onLoginChanged: (callback: (snapshot: TaobaoLoginSnapshot) => void) =>
       onRuntimeEvent('taobaoLogin:changed', callback),
+  },
+  returnNotifications: {
+    read: (scope: ShopScope) => invoke('returnNotifications:read', scope),
+    save: (scope: ShopScope, input: ReturnNotificationInput) => invoke('returnNotifications:save', scope, input),
+    test: (scope: ShopScope, input: ReturnNotificationChannelInput) => invoke('returnNotifications:test', scope, input),
+    startQQBinding: (scope: ShopScope) => invoke('returnNotifications:startQQBinding', scope),
+    readQQBinding: (scope: ShopScope, sessionId: string) => invoke('returnNotifications:readQQBinding', scope, sessionId),
+    removeQQBinding: (scope: ShopScope) => invoke('returnNotifications:removeQQBinding', scope),
   },
   settings: {
     getUserModel: () => invoke('settings:getUserModel'),

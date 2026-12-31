@@ -11,7 +11,7 @@
 - `entrypoints/taobao.content.tsx` 注册淘宝/天猫页面的通用 content script，承载商品详情、店铺链接采集及安全验证识别。
 - `entrypoints/taobao-product-collector-main-world.content.ts` 是运行在 main world 的商品详情采集脚本，只负责读取商品公开字段并过滤掉地址、手机号等隐私信号；它通过自定义事件与 content script 通信，**不直接调用后台 IPC**。
 - `src/App.tsx`、`src/main.tsx` 和 `src/index.css` 提供应用外壳和全局样式。
-- `src/components/` 放置通用 UI，例如全局布局 `Layout.tsx` 与顶部服务端状态指示器 `WishopServerIndicator.tsx`。
+- `src/components/` 放置通用 UI，例如全局布局 `Layout.tsx`、树形导航配置 `workspace-navigation.tsx` 与侧边栏服务端状态指示器 `WishopServerIndicator.tsx`。
 - `src/pages/` 按业务域组织功能页面：
   - `product-collection/`：商品采集工作台（单品、批量链接）。
   - `shop-collection/`：整店商品链接采集（嵌入采集工作流）。
@@ -22,6 +22,7 @@
   - `product-copy/`：手动提审与上架状态确认组件（`ManualPublication.tsx`）。
   - `store-management/`：多微信小店绑定与运费模板配置（`StoreFreightTemplateDialog.tsx`）。
   - `settings/`：服务端配置（`WishopServerSettingsCard.tsx`）与全局多套上架模板管理（`PublishingTemplatesCard.tsx`）。
+  - `return-notifications/`：退货通知（「高级功能」分组下的二级页面）。
 
 ## 后台（background）
 

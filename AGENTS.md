@@ -90,6 +90,8 @@ Chrome Manifest V3 插件，聚焦商品采集、本地商品库、批量上架�
 - 淘宝/天猫页面读取、`src/content/taobao/` 分层、选择器保守原则、工作标签页、安全验证 → `docs/ai_guides/taobao-reading.md`
 - 采集后静默同步与共享商品导入 → `docs/ai_guides/shared-product-catalog.md`
 - 扩展后台诊断与日志安全 → `docs/ai_guides/logging.md`
+- 高级功能的退货通知、售后记录和推送状态 → `docs/ai_guides/return-notifications.md`
+- 高级功能导航与新增功能页面 → `docs/ai_guides/advanced-features.md`
 
 > 每个领域指南文件顶部第一行都写明了「适用范围 / 改 X 时必读」，先看那一行判断是否真的需要读全文。
 

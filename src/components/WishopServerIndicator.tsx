@@ -9,7 +9,7 @@ interface WishopServerIndicatorProps {
   onClick?: () => void;
 }
 
-/** 顶部栏店小七服务端在线与模型就绪状态指示器，点击可跳转设置页。 */
+/** 侧边栏底部的店小七服务端状态指示器，点击可跳转设置页。 */
 export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ onClick }) => {
   const settingsQuery = useQuery({
     queryKey: queryKeys.appSettings.item,

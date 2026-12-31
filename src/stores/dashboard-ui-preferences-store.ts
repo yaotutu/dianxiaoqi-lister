@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /** 工作台可保存的导航位置。已移除的导航入口会回退到商品采集。 */
-export type DashboardModuleType = 'storeManagement' | 'settings' | 'productCollection' | 'productLibrary' | 'productPublishing' | 'productAudit' | 'draftBox' | 'diagnostics';
+export type DashboardModuleType = 'storeManagement' | 'settings' | 'productCollection' | 'productLibrary' | 'productPublishing' | 'productAudit' | 'draftBox' | 'diagnostics' | 'returnNotifications';
 
 interface DashboardUiPreferences {
   activeModule: DashboardModuleType;
@@ -17,7 +17,7 @@ const STORAGE_KEY = 'dashboardUiPreferences';
 const DEFAULT_PREFERENCES: DashboardUiPreferences = {
   activeModule: 'productCollection',
 };
-const MODULES = new Set<DashboardModuleType>(['storeManagement', 'settings', 'productCollection', 'productLibrary', 'productPublishing', 'productAudit', 'draftBox', 'diagnostics']);
+const MODULES = new Set<DashboardModuleType>(['storeManagement', 'settings', 'productCollection', 'productLibrary', 'productPublishing', 'productAudit', 'draftBox', 'diagnostics', 'returnNotifications']);
 
 function parsePreferences(value: unknown): DashboardUiPreferences {
   const saved = value as { activeModule?: DashboardModuleType | 'cloudProducts' } | undefined;

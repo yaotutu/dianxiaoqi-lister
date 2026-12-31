@@ -1,8 +1,8 @@
-/** 工作台主导航：按「采集 → 商品库 → 上架记录 → 店铺管理 → 设置」单向链路组织页面。 */
+/** 工作台外壳：左侧通用树形导航，右侧只渲染当前页面。 */
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import type { MenuProps } from 'antd';
 import { extensionApi } from '../shared/extension-api';
-import { Flex, Layout as AntLayout, Menu, Space, Spin, Typography, theme } from 'antd';
-import { AuditOutlined, DatabaseOutlined, FileSearchOutlined, InboxOutlined, LinkOutlined, RocketOutlined, SettingOutlined, ShopOutlined } from '@ant-design/icons';
+import { Layout as AntLayout, Menu, Spin, Typography, theme } from 'antd';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -10,11 +10,18 @@ import { TaobaoLoginProvider, TaobaoLoginIndicator } from '../contexts/TaobaoLog
 import { WishopServerIndicator } from './WishopServerIndicator';
 import {
   useDashboardUiPreferencesStore,
-  type DashboardModuleType,
 } from '../stores/dashboard-ui-preferences-store';
+import {
+  findWorkspaceNavigationParentKeys,
+  isWorkspaceModuleKey,
+  isWorkspaceNavigationGroup,
+  workspaceNavigation,
+  type WorkspaceNavigationNode,
+} from './workspace-navigation';
 
 const StoreManagementPage = lazy(() => import('../pages/store-management/StoreManagementPage'));
 const DiagnosticsPage = lazy(() => import('../pages/diagnostics/DiagnosticsPage'));
+const ReturnNotificationsPage = lazy(() => import('../pages/return-notifications/ReturnNotificationsPage'));
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
 const ProductLibraryWorkspace = lazy(() => import('../pages/product-library/ProductLibraryWorkspace'));
@@ -22,27 +29,18 @@ const DraftBoxPage = lazy(() => import('../pages/draft-box/DraftBoxPage'));
 const ProductAuditPage = lazy(() => import('../pages/product-audit/ProductAuditPage'));
 const ProductPublishingPage = lazy(() => import('../pages/product-publishing/ProductPublishingPage'));
 
-const MODULES: { key: DashboardModuleType; label: string }[] = [
-  { key: 'productCollection', label: '商品采集' },
-  { key: 'productLibrary', label: '商品库' },
-  { key: 'productPublishing', label: '上架记录' },
-  { key: 'draftBox', label: '草稿箱' },
-  { key: 'productAudit', label: '商品提审' },
-  { key: 'storeManagement', label: '店铺管理' },
-  { key: 'diagnostics', label: '诊断日志' },
-  { key: 'settings', label: '设置' },
-];
+function toMenuItems(nodes: WorkspaceNavigationNode[]): NonNullable<MenuProps['items']> {
+  return nodes.map(node => isWorkspaceNavigationGroup(node)
+    ? {
+      key: node.key,
+      icon: node.icon,
+      label: node.label,
+      children: toMenuItems(node.children),
+    }
+    : { key: node.key, icon: node.icon, label: node.label });
+}
 
-const moduleIcons: Record<DashboardModuleType, React.ReactNode> = {
-  productCollection: <LinkOutlined />,
-  productLibrary: <DatabaseOutlined />,
-  productPublishing: <RocketOutlined />,
-  draftBox: <InboxOutlined />,
-  productAudit: <AuditOutlined />,
-  storeManagement: <ShopOutlined />,
-  diagnostics: <FileSearchOutlined />,
-  settings: <SettingOutlined />,
-};
+const navigationItems = toMenuItems(workspaceNavigation);
 
 const PageFallback: React.FC = () => (
   <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -60,12 +58,25 @@ const Layout: React.FC = () => {
     hydrate,
     setActiveModule,
   } = useDashboardUiPreferencesStore();
+  const [openKeys, setOpenKeys] = useState<string[]>(() => {
+    return findWorkspaceNavigationParentKeys(workspaceNavigation, activeModule);
+  });
 
   useEffect(() => {
     void hydrate();
     fetchAccounts();
     extensionApi.app.version().then((v: string) => setVersion(v));
   }, []);
+
+  useEffect(() => {
+    const parentKeys = findWorkspaceNavigationParentKeys(workspaceNavigation, activeModule);
+    if (parentKeys.length) {
+      setOpenKeys(current => {
+        const missingKeys = parentKeys.filter(key => !current.includes(key));
+        return missingKeys.length ? [...current, ...missingKeys] : current;
+      });
+    }
+  }, [activeModule]);
 
   const goStoreManagement = () => setActiveModule('storeManagement');
   const goProductLibrary = () => setActiveModule('productLibrary');
@@ -76,38 +87,35 @@ const Layout: React.FC = () => {
     <TaobaoLoginProvider>
       <CredentialErrorProvider onNavigateToSettings={goStoreManagement}>
         <AntLayout className="workspace" hasSider>
-          <AntLayout.Sider theme="light" width={168} className="workspace-sidebar"
+          <AntLayout.Sider theme="light" width={200} className="workspace-sidebar"
             style={{ borderInlineEnd: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}>
-            <Typography.Text className="workspace-brand" strong title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined}>
-              <img src="/icon/96.png" width={32} height={32} alt="" />
-              <span className="workspace-brand-name">店小七上货</span>
-            </Typography.Text>
-            <Menu
-              aria-label="工作台导航"
-              mode="inline"
-              selectedKeys={[activeModule]}
-              onClick={({ key }) => setActiveModule(key as DashboardModuleType)}
-              items={MODULES.map(item => ({
-                ...item,
-                icon: moduleIcons[item.key],
-              }))}
-            />
+            <div className="workspace-sidebar-inner">
+              <Typography.Text className="workspace-brand" strong title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined}>
+                <img src="/icon/96.png" width={32} height={32} alt="" />
+                <span className="workspace-brand-name">店小七上货</span>
+              </Typography.Text>
+              <Menu
+                aria-label="工作台导航"
+                mode="inline"
+                selectedKeys={[activeModule]}
+                openKeys={openKeys}
+                onOpenChange={setOpenKeys}
+                onClick={({ key }) => {
+                  if (isWorkspaceModuleKey(key)) setActiveModule(key);
+                }}
+                items={navigationItems}
+                style={{ borderInlineEnd: 'none', flex: 1, overflowY: 'auto' }}
+              />
+              <div
+                className="workspace-sidebar-footer"
+                style={{ borderTop: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}
+              >
+                <WishopServerIndicator onClick={goSettings} />
+                <TaobaoLoginIndicator />
+              </div>
+            </div>
           </AntLayout.Sider>
           <AntLayout className="workspace-main">
-            <AntLayout.Header className="workspace-header" style={{
-              background: token.colorBgContainer,
-              borderBottom: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
-            }}>
-              <Flex align="center" justify="space-between" gap="middle">
-                <Space wrap>
-                  <Typography.Text strong>{MODULES.find(module => module.key === activeModule)?.label}</Typography.Text>
-                </Space>
-                <Flex align="center" gap="small" className="workspace-toolbar">
-                  <WishopServerIndicator onClick={goSettings} />
-                  <TaobaoLoginIndicator />
-                </Flex>
-              </Flex>
-            </AntLayout.Header>
             <AntLayout.Content className="workspace-content">
               <Suspense fallback={<PageFallback />}>
                 {activeModule === 'productCollection' && (
@@ -134,6 +142,7 @@ const Layout: React.FC = () => {
                   />
                 )}
                 {activeModule === 'diagnostics' && <DiagnosticsPage />}
+                {activeModule === 'returnNotifications' && <ReturnNotificationsPage />}
                 {activeModule === 'settings' && <SettingsPage />}
               </Suspense>
             </AntLayout.Content>

@@ -3,7 +3,8 @@ import type { CollectionQueueSort } from './table-sort';
 import type { EditableProduct } from './editable-product.ts';
 import type { UserModelConfiguration, UserModelInput } from './user-model';
 import type { DiagnosticEntry, DiagnosticFilter } from './diagnostic-log';
-import type { LocalShopImportResult, ShopSyncStatus } from './shop-binding';
+import type { QQNotificationBindingSession, ReturnNotificationChannelInput, ReturnNotificationInput, ReturnNotificationOverview } from './return-notifications';
+import type { LocalShopImportResult, ShopScope, ShopSyncStatus } from './shop-binding';
 import type { WishopListerProfile } from './settings';
 import type { CatalogProductSort, LocalProductPageQuery, LocalProductPageResult, ProductCatalogPageResult } from './product-catalog';
 import type { CollectionSnapshotInput, CollectionSnapshotSegment } from './collection-snapshot-transfer';
@@ -142,6 +143,12 @@ export interface RuntimeChannels {
   'taobaoLogin:reportFromContent': { args: [snapshot: TaobaoLoginSnapshot]; result: void };
   'taobaoLogin:openLoginPage': { args: []; result: void };
 
+  'returnNotifications:read': { args: [scope: ShopScope]; result: ReturnNotificationOverview };
+  'returnNotifications:save': { args: [scope: ShopScope, input: ReturnNotificationInput]; result: { saved: true } };
+  'returnNotifications:test': { args: [scope: ShopScope, input: ReturnNotificationChannelInput]; result: { accepted: true } };
+  'returnNotifications:startQQBinding': { args: [scope: ShopScope]; result: QQNotificationBindingSession };
+  'returnNotifications:readQQBinding': { args: [scope: ShopScope, sessionId: string]; result: QQNotificationBindingSession };
+  'returnNotifications:removeQQBinding': { args: [scope: ShopScope]; result: { removed: true } };
   'settings:getUserModel': { args: []; result: UserModelConfiguration | null };
   'settings:saveUserModel': { args: [input: UserModelInput]; result: UserModelConfiguration | null };
   'settings:removeUserModel': { args: []; result: UserModelConfiguration | null };

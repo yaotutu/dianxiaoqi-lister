@@ -12,10 +12,17 @@ body {
 
 /* 桌面工作台保留稳定导航，数据表通过组件自身横向滚动。 */
 .workspace { min-height: 100vh; }
-.workspace .workspace-header {
-  height: auto;
-  line-height: normal;
-  padding: 8px clamp(12px, 2vw, 24px);
+.workspace-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+.workspace-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 .workspace-main { min-width: 0; }
 .workspace-brand {
@@ -26,7 +33,11 @@ body {
   padding: 10px 0;
   white-space: nowrap;
 }
-.workspace-toolbar { justify-content: flex-end; }
+.workspace-sidebar-footer {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+}
 .workspace-shop-select { width: 168px; }
 .workspace-content { padding: 16px 20px 24px; min-width: 0; }
 .workspace-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }

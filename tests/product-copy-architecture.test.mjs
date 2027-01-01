@@ -23,6 +23,8 @@ test('product collection, library, publishing records, and settings form a singl
   const libraryPage = source('src/pages/product-library/ProductLibraryPage.tsx');
   const publishingPage = source('src/pages/product-publishing/ProductPublishingPage.tsx');
 
+  const publishingCenter = source('src/pages/publishing-center/PublishingCenterPage.tsx');
+
   // 旧版 4 步发品向导已经下线，全部上架统一通过本地商品工作台 + 店小七服务端完成。
   assert.equal(existsSync(resolve(root, 'src/pages/product-copy/ProductCopyPage.tsx')), false);
   assert.doesNotMatch(layout, /ProductCopyPage/);
@@ -31,13 +33,14 @@ test('product collection, library, publishing records, and settings form a singl
   assert.match(layout, /workspace-sidebar-footer/);
   assert.doesNotMatch(layout, /AntLayout\.Header|workspace-header/);
   assert.doesNotMatch(layout, /目标店铺/);
-  assert.match(navigation, /label: '商品管理'/);
+  assert.match(navigation, /label: '核心上货流'/);
   assert.match(navigation, /key: 'productCollection', label: '商品采集'/);
   assert.match(navigation, /key: 'productLibrary', label: '商品库'/);
-  assert.match(navigation, /key: 'productPublishing', label: '上架记录'/);
+  assert.match(navigation, /key: 'productPublishing', label: '上货中心'/);
   assert.match(layout, /<ProductCollectionPage/);
   assert.match(layout, /<ProductLibraryWorkspace/);
-  assert.match(layout, /<ProductPublishingPage/);
+  assert.match(layout, /<PublishingCenterPage/);
+  assert.match(publishingCenter, /<ProductPublishingPage/);
   assert.match(preferences, /activeModule: 'productCollection'/);
 
   // 采集页同时承接单链接即时采集和批量队列采集；本地商品支持批量上传和删除；上架记录专心看流水与提审。

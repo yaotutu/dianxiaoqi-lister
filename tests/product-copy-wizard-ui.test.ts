@@ -13,18 +13,21 @@ const settingsSource = readFileSync(resolve(import.meta.dirname, '../src/pages/s
 const parameterOptionsSource = readFileSync(resolve(import.meta.dirname, '../src/background/services/product-copy-parameter-options-service.ts'), 'utf8');
 const listingClientSource = readFileSync(resolve(import.meta.dirname, '../src/background/wxshop/listing/api.ts'), 'utf8');
 
+const publishingCenterSource = readFileSync(resolve(import.meta.dirname, '../src/pages/publishing-center/PublishingCenterPage.tsx'), 'utf8');
+
 test('dashboard exposes collection, publishing, and manual audit workflow without legacy modules or global target shop selector', () => {
-  assert.match(navigationSource, /label: '商品管理'/);
-  assert.match(navigationSource, /label: '店铺运营'/);
-  assert.match(navigationSource, /label: '工具与设置'/);
+  assert.match(navigationSource, /label: '核心上货流'/);
+  assert.match(navigationSource, /label: '店铺与设置'/);
   assert.match(navigationSource, /key: 'productCollection', label: '商品采集'/);
   assert.match(navigationSource, /key: 'productLibrary', label: '商品库'/);
-  assert.match(navigationSource, /key: 'productPublishing', label: '上架记录'/);
-  assert.match(navigationSource, /key: 'productAudit', label: '商品提审'/);
+  assert.match(navigationSource, /key: 'productPublishing', label: '上货中心'/);
+  assert.match(publishingCenterSource, /label: '上架记录'/);
+  assert.match(publishingCenterSource, /label: '草稿箱'/);
+  assert.match(publishingCenterSource, /label: '商品提审'/);
   assert.match(navigationSource, /key: 'storeManagement', label: '店铺管理'/);
   assert.match(navigationSource, /label: '高级功能'[\s\S]*key: 'returnNotifications', label: '退货通知'/);
   assert.match(navigationSource, /key: 'diagnostics', label: '诊断日志'/);
-  assert.match(navigationSource, /key: 'settings', label: '设置'/);
+  assert.match(navigationSource, /key: 'settings', label: '系统设置'/);
   assert.doesNotMatch(navigationSource, /key: 'orders'/);
   assert.doesNotMatch(navigationSource, /key: 'commonFunctions'/);
   assert.doesNotMatch(navigationSource, /key: 'scheduledJobs'/);

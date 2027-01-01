@@ -1,8 +1,8 @@
-/** 工作台外壳：左侧通用树形导航，右侧只渲染当前页面。 */
+/** 工作台外壳：左侧精简分区分组导航，右侧只渲染当前业务视图。 */
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import type { MenuProps } from 'antd';
 import { extensionApi } from '../shared/extension-api';
-import { Layout as AntLayout, Menu, Spin, Typography, theme } from 'antd';
+import { Layout as AntLayout, Menu, Spin, Tooltip, theme } from 'antd';
 import { useAccounts } from '../hooks/useAccounts';
 import { BUILD_TIME } from '../shared/build-info';
 import { CredentialErrorProvider } from '../contexts/CredentialErrorContext';
@@ -15,6 +15,8 @@ import {
   findWorkspaceNavigationParentKeys,
   isWorkspaceModuleKey,
   isWorkspaceNavigationGroup,
+  isWorkspaceNavigationSection,
+  resolveNavigationSelectedKey,
   workspaceNavigation,
   type WorkspaceNavigationNode,
 } from './workspace-navigation';
@@ -25,25 +27,34 @@ const ReturnNotificationsPage = lazy(() => import('../pages/return-notifications
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage'));
 const ProductCollectionPage = lazy(() => import('../pages/product-collection/ProductCollectionPage'));
 const ProductLibraryWorkspace = lazy(() => import('../pages/product-library/ProductLibraryWorkspace'));
-const DraftBoxPage = lazy(() => import('../pages/draft-box/DraftBoxPage'));
-const ProductAuditPage = lazy(() => import('../pages/product-audit/ProductAuditPage'));
-const ProductPublishingPage = lazy(() => import('../pages/product-publishing/ProductPublishingPage'));
+const PublishingCenterPage = lazy(() => import('../pages/publishing-center/PublishingCenterPage'));
 
 function toMenuItems(nodes: WorkspaceNavigationNode[]): NonNullable<MenuProps['items']> {
-  return nodes.map(node => isWorkspaceNavigationGroup(node)
-    ? {
-      key: node.key,
-      icon: node.icon,
-      label: node.label,
-      children: toMenuItems(node.children),
+  return nodes.map(node => {
+    if (isWorkspaceNavigationSection(node)) {
+      return {
+        type: 'group' as const,
+        key: node.key,
+        label: node.label,
+        children: toMenuItems(node.children),
+      };
     }
-    : { key: node.key, icon: node.icon, label: node.label });
+    if (isWorkspaceNavigationGroup(node)) {
+      return {
+        key: node.key,
+        icon: node.icon,
+        label: node.label,
+        children: toMenuItems(node.children),
+      };
+    }
+    return { key: node.key, icon: node.icon, label: node.label };
+  });
 }
 
 const navigationItems = toMenuItems(workspaceNavigation);
 
 const PageFallback: React.FC = () => (
-  <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+  <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
     <Spin />
   </div>
 );
@@ -83,21 +94,37 @@ const Layout: React.FC = () => {
   const goProductPublishing = () => setActiveModule('productPublishing');
   const goSettings = () => setActiveModule('settings');
 
+  const selectedNavKey = resolveNavigationSelectedKey(activeModule);
+  const inPublishingCenter = activeModule === 'productPublishing'
+    || activeModule === 'draftBox'
+    || activeModule === 'productAudit';
+
   return (
     <TaobaoLoginProvider>
       <CredentialErrorProvider onNavigateToSettings={goStoreManagement}>
         <AntLayout className="workspace" hasSider>
-          <AntLayout.Sider theme="light" width={200} className="workspace-sidebar"
-            style={{ borderInlineEnd: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}>
+          <AntLayout.Sider
+            theme="light"
+            width={200}
+            className="workspace-sidebar"
+            style={{ borderInlineEnd: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}
+          >
             <div className="workspace-sidebar-inner">
-              <Typography.Text className="workspace-brand" strong title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined}>
-                <img src="/icon/96.png" width={32} height={32} alt="" />
-                <span className="workspace-brand-name">店小七上货</span>
-              </Typography.Text>
+              <Tooltip title={version ? `v${version} · 构建 ${BUILD_TIME}` : undefined} placement="right">
+                <div className="workspace-brand">
+                  <div className="workspace-brand-identity">
+                    <img src="/icon/96.png" width={28} height={28} alt="" style={{ borderRadius: 6, flexShrink: 0 }} />
+                    <span className="workspace-brand-name">店小七上货</span>
+                  </div>
+                  {version && <span className="workspace-brand-version">v{version}</span>}
+                </div>
+              </Tooltip>
               <Menu
                 aria-label="工作台导航"
                 mode="inline"
-                selectedKeys={[activeModule]}
+                className="workspace-nav"
+                inlineIndent={14}
+                selectedKeys={[selectedNavKey]}
                 openKeys={openKeys}
                 onOpenChange={setOpenKeys}
                 onClick={({ key }) => {
@@ -106,10 +133,7 @@ const Layout: React.FC = () => {
                 items={navigationItems}
                 style={{ borderInlineEnd: 'none', flex: 1, overflowY: 'auto' }}
               />
-              <div
-                className="workspace-sidebar-footer"
-                style={{ borderTop: `${token.lineWidth}px solid ${token.colorBorderSecondary}` }}
-              >
+              <div className="workspace-sidebar-footer">
                 <WishopServerIndicator onClick={goSettings} />
                 <TaobaoLoginIndicator />
               </div>
@@ -129,11 +153,15 @@ const Layout: React.FC = () => {
                     onGoPublishing={goProductPublishing}
                   />
                 )}
-                {activeModule === 'productPublishing' && (
-                  <ProductPublishingPage accounts={accounts} />
+                {inPublishingCenter && (
+                  <PublishingCenterPage
+                    accounts={accounts}
+                    activeTab={activeModule}
+                    onTabChange={setActiveModule}
+                    selectedAccount={draftShopId}
+                    onShopChange={setDraftShopId}
+                  />
                 )}
-                {activeModule === 'draftBox' && <DraftBoxPage accounts={accounts} selectedAccount={draftShopId} onShopChange={setDraftShopId} />}
-                {activeModule === 'productAudit' && <ProductAuditPage accounts={accounts} selectedAccount={draftShopId} onShopChange={setDraftShopId} />}
                 {activeModule === 'storeManagement' && (
                   <StoreManagementPage
                     accounts={accounts}

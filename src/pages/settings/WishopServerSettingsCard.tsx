@@ -141,12 +141,12 @@ export default function WishopServerSettingsCard() {
         {hasAccount && profile && (
           <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} title="当前账号" items={[
             { key: 'name', label: '账号名称', children: profile.user.name },
-            { key: 'id', label: '用户 ID', children: <Typography.Text copyable>{profile.user.id}</Typography.Text> },
+            { key: 'id', label: '用户 ID', children: <Typography.Text className="tabular-nums" copyable>{profile.user.id}</Typography.Text> },
             { key: 'tier', label: '用户档位', children: profile.access.tier === 'paid' ? '付费用户' : '普通用户' },
             { key: 'enabled', label: '上货插件', children: profile.access.enabled ? '已开通' : '未开通' },
-            { key: 'model', label: '今日大模型调用', children: profile.model.limit === null
+            { key: 'model', label: '今日大模型调用', children: <span className="tabular-nums">{profile.model.limit === null
               ? `已用 ${profile.model.used} 次 · 无限次`
-              : `已用 ${profile.model.used} / ${profile.model.limit} 次 · 剩余 ${profile.model.remaining} 次` },
+              : `已用 ${profile.model.used} / ${profile.model.limit} 次 · 剩余 ${profile.model.remaining} 次`}</span> },
             { key: 'catalogRead', label: '云端商品读取', children: profile.access.enabled && profile.access.catalogRead ? '已开通' : '未开通' },
             { key: 'createdAt', label: '账号创建时间', children: new Date(profile.user.createdAt).toLocaleString('zh-CN') },
             { key: 'tokenUpdatedAt', label: '令牌签发时间', children: new Date(profile.user.tokenUpdatedAt).toLocaleString('zh-CN') },
@@ -169,33 +169,35 @@ export default function WishopServerSettingsCard() {
           initialValues={{ baseUrl: WISHOP_SERVER_ORIGIN, userId: '', token: '' }}
           onValuesChange={() => { setTestResult(null); setFormError(null); }}
           onFinish={values => saveMutation.mutate(values)}
-          style={{ maxWidth: 480 }}
+          style={{ maxWidth: 880 }}
         >
-          <Form.Item
-            name="baseUrl"
-            label="服务端地址"
-            rules={[
-              { required: true, whitespace: true, message: '请输入店小七服务端地址' },
-              {
-                validator: async (_, value: string) => {
-                  if (!value?.trim()) return;
-                  normalizeWishopServerBaseUrl(value);
+          <div className="workspace-form-grid">
+            <Form.Item
+              name="baseUrl"
+              label="服务端地址"
+              rules={[
+                { required: true, whitespace: true, message: '请输入店小七服务端地址' },
+                {
+                  validator: async (_, value: string) => {
+                    if (!value?.trim()) return;
+                    normalizeWishopServerBaseUrl(value);
+                  },
                 },
-              },
-            ]}
-          >
-            <Input placeholder={`例如：${WISHOP_SERVER_ORIGIN} 或 http://127.0.0.1:3430`} />
-          </Form.Item>
+              ]}
+            >
+              <Input placeholder={`例如：${WISHOP_SERVER_ORIGIN} 或 http://127.0.0.1:3430`} />
+            </Form.Item>
 
-          <Form.Item name="userId" label="用户 ID"
-            rules={[{ required: true, whitespace: true, message: '请输入管理员提供的用户 ID' }]}>
-            <Input autoComplete="off" placeholder="输入用户 ID" />
-          </Form.Item>
+            <Form.Item name="userId" label="用户 ID"
+              rules={[{ required: true, whitespace: true, message: '请输入管理员提供的用户 ID' }]}>
+              <Input autoComplete="off" placeholder="输入用户 ID" />
+            </Form.Item>
 
-          <Form.Item name="token" label="访问令牌（Bearer Token）"
-            rules={[{ required: true, whitespace: true, message: '请输入管理员签发的访问令牌' }]}>
-            <Input.Password autoComplete="off" placeholder="输入访问令牌以验证并保存" />
-          </Form.Item>
+            <Form.Item name="token" label="访问令牌（Bearer Token）"
+              rules={[{ required: true, whitespace: true, message: '请输入管理员签发的访问令牌' }]}>
+              <Input.Password autoComplete="off" placeholder="输入访问令牌以验证并保存" />
+            </Form.Item>
+          </div>
 
           <Space wrap>
             <Button

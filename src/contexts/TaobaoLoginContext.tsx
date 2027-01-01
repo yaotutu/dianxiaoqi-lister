@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Modal, Button, Tag } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Modal, Button, Tooltip } from 'antd';
 import { extensionApi } from '../shared/extension-api';
 import type { TaobaoLoginSnapshot, TaobaoLoginState } from '../shared/types';
 
@@ -91,9 +92,9 @@ export const TaobaoLoginProvider: React.FC<{ children: React.ReactNode }> = ({ c
           <Button key="login" type="primary" onClick={handleGoToLogin}>去登录</Button>,
         ]}
       >
-        <p>{snapshot?.reason || '检测到淘宝/天猫未登录，订单读取、发货、退款等操作将无法执行。'}</p>
-        <p style={{ color: '#999', fontSize: 13 }}>
-          点击「去登录」会打开淘宝登录页，完成登录后指示器会自动恢复。
+        <p>{snapshot?.reason || '检测到淘宝/天猫未登录，商品采集等操作将无法执行。'}</p>
+        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+          点击「去登录」会打开淘宝登录页，完成登录后状态指示器会自动恢复。
         </p>
       </Modal>
     </TaobaoLoginContext.Provider>
@@ -101,16 +102,31 @@ export const TaobaoLoginProvider: React.FC<{ children: React.ReactNode }> = ({ c
 };
 
 /**
- * 侧边栏底部的登录态指示器小标签。绿=已登录，红=未登录，灰=检测中。
- * 点击可手动复检。
+ * 侧边栏底部的淘宝登录态指示器胶囊。绿=已登录，红=未登录，灰=检测中。
+ * 点击可手动触发一次即时复检。
  */
 export const TaobaoLoginIndicator: React.FC = () => {
   const { state, refresh } = useTaobaoLogin();
-  if (state === 'logged-in') {
-    return <Tag color="success" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝已登录</Tag>;
-  }
-  if (state === 'logged-out') {
-    return <Tag color="error" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝未登录</Tag>;
-  }
-  return <Tag color="default" style={{ cursor: 'pointer' }} onClick={refresh}>淘宝检测中</Tag>;
+  const tone = state === 'logged-in' ? 'success' : state === 'logged-out' ? 'error' : 'default';
+  const label = state === 'logged-in' ? '淘宝已登录' : state === 'logged-out' ? '淘宝未登录' : '淘宝检测中…';
+  const tooltip = state === 'logged-in'
+    ? '淘宝/天猫登录态正常（点击复检）'
+    : state === 'logged-out'
+      ? '淘宝/天猫未登录，点击重新检测'
+      : '正在检测淘宝/天猫登录态，点击手动复检';
+
+  return (
+    <Tooltip title={tooltip} placement="right">
+      <button
+        type="button"
+        className={`workspace-status-pill workspace-status-pill--${tone}`}
+        onClick={refresh}
+        aria-label={`淘宝账号状态：${label}`}
+      >
+        <span className="workspace-status-pill__dot" aria-hidden="true" />
+        <span className="workspace-status-pill__label">{label}</span>
+        <ReloadOutlined className="workspace-status-pill__hint" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
 };

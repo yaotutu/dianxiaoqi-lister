@@ -4,6 +4,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CompactTime } from '../../components/CompactTime';
+import { PageHeader } from '../../components/PageHeader';
 import type { Account, Config } from '../../shared/types';
 import { useQueries, useMutation, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../query/query-keys';
@@ -86,9 +88,10 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
         appSecret: values.appSecret?.trim() ?? '',
       };
       if (editing) {
-        await extensionApi.accounts.update(editing.id, { name: values.name, config: {
-          appId: editing.config.appId, appSecret: config.appSecret,
-        } });
+        await extensionApi.accounts.update(editing.id, {
+          name: values.name,
+          config: { appId: editing.config.appId, appSecret: config.appSecret },
+        });
         message.success('已保存店铺');
       } else {
         const account = await addAccount(values.name, config);
@@ -106,29 +109,38 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
 
   return (
     <div className="workspace-page">
-      <header className="workspace-page-heading">
-        <div>
-          <Typography.Title level={2}>店铺管理</Typography.Title>
-          <Typography.Text type="secondary">绑定微信小店并配置各店铺的微信运费模板，上传草稿时可直接按需选择店铺。</Typography.Text>
-        </div>
-        <Space wrap>
-          <Button loading={localShops.isPending} onClick={() => localShops.mutate()}>
-            手动绑定本机店铺
-          </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setBindOpen(true)}>
-            绑定新店铺
-          </Button>
-        </Space>
-      </header>
-      {sync.data && !sync.data.userId && <Alert type="info" title="请先在设置中绑定云服务账号" />}
+      <PageHeader
+        title="店铺管理"
+        meta={(
+          <Space size={10} wrap>
+            <span className="workspace-meta-badge">{accounts.length} 家</span>
+            {sync.data?.syncedAt && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                最近同步：<CompactTime value={sync.data.syncedAt} />
+              </Typography.Text>
+            )}
+          </Space>
+        )}
+        description="绑定微信小店并配置各店铺的微信运费模板，上传草稿时可直接按需选择店铺。"
+        extra={(
+          <Space wrap>
+            <Button loading={localShops.isPending} onClick={() => localShops.mutate()}>
+              手动绑定本机店铺
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setBindOpen(true)}>
+              绑定新店铺
+            </Button>
+          </Space>
+        )}
+      />
+
+      {sync.data && !sync.data.userId && <Alert showIcon type="info" title="请先在系统设置中绑定店小七服务端账号" />}
       {sync.data?.error && <Alert type="warning" showIcon title={sync.data.error} />}
-      {sync.data?.syncedAt && <Typography.Text type="secondary">
-        最近同步 {new Date(sync.data.syncedAt).toLocaleString('zh-CN')}
-      </Typography.Text>}
-      <Card title={<h2>已绑定店铺（{accounts.length}）</h2>}>
+
+      <Card>
         {accounts.length === 0 ? (
           <Empty
-            description="还没有绑定任何店铺。点击右上角「绑定新店铺」开始。"
+            description="还没有绑定任何店铺，点击右上角「绑定新店铺」开始。"
             className="workspace-empty"
           />
         ) : (
@@ -144,13 +156,16 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
                 dataIndex: 'name',
                 sorter: (a, b) => compareTableText(a.name, b.name),
                 ellipsis: true,
+                render: (name: string) => <span style={{ fontWeight: 500 }}>{name}</span>,
               },
               {
                 title: 'AppID',
                 key: 'appId',
                 width: 235,
                 sorter: (a, b) => compareTableText(a.config.appId, b.config.appId),
-                render: (_, store) => store.config.appId ? <Typography.Text copyable>{store.config.appId}</Typography.Text> : '—',
+                render: (_, store) => store.config.appId
+                  ? <Typography.Text className="tabular-nums" copyable>{store.config.appId}</Typography.Text>
+                  : '—',
               },
               {
                 title: '微信运费模板',
@@ -164,7 +179,7 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
                     ? name || (freight?.isFetching ? '正在读取名称' : '已绑定，名称暂不可用')
                     : template?.isPending ? '读取中' : '未绑定';
                   return (
-                    <Space size={4}>
+                    <Space size={6}>
                       <Tag color={id ? 'success' : 'warning'}>{label}</Tag>
                       <Button size="small" onClick={() => setFreightStore(record)}>{id ? '更换' : '绑定运费模板'}</Button>
                     </Space>
@@ -174,32 +189,32 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
               {
                 title: '操作',
                 key: 'actions',
-                width: 245,
+                width: 240,
                 render: (_: unknown, record: Account) => (
-                  <Space>
-                  <Button size="small" onClick={() => {
-                    setEditing(record);
-                    setBindOpen(true);
-                  }}>修改</Button>
-                  <Button size="small" onClick={() => setPublishStore(record)}>补同步历史商品</Button>
-                  <Popconfirm
-                    title="确定解绑该店铺？"
-                    description="解绑后不能再选择该店铺上货。解绑会同步到同账号的其他设备。"
-                    okText="解绑"
-                    cancelText="取消"
-                    onConfirm={async () => {
-                      try {
-                        await removeAccount(record.id);
-                        message.success('已解绑');
-                      } catch (error) {
-                        if (error instanceof Error) message.error(error.message);
-                      }
-                    }}
-                  >
-                    <Button size="small" danger icon={<DeleteOutlined />}>
-                      解绑
-                    </Button>
-                  </Popconfirm>
+                  <Space size={6}>
+                    <Button size="small" onClick={() => {
+                      setEditing(record);
+                      setBindOpen(true);
+                    }}>修改</Button>
+                    <Button size="small" onClick={() => setPublishStore(record)}>补同步历史商品</Button>
+                    <Popconfirm
+                      title="确定解绑该店铺？"
+                      description="解绑后不能再选择该店铺上货。解绑会同步到同账号的其他设备。"
+                      okText="解绑"
+                      cancelText="取消"
+                      onConfirm={async () => {
+                        try {
+                          await removeAccount(record.id);
+                          message.success('已解绑');
+                        } catch (error) {
+                          if (error instanceof Error) message.error(error.message);
+                        }
+                      }}
+                    >
+                      <Button size="small" danger icon={<DeleteOutlined />}>
+                        解绑
+                      </Button>
+                    </Popconfirm>
                   </Space>
                 ),
               },
@@ -210,9 +225,14 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
 
       {freightStore && <StoreFreightTemplateDialog store={freightStore} onClose={() => setFreightStore(undefined)} />}
       {publishStore && <StorePublishedProductsDialog store={publishStore} onClose={() => setPublishStore(undefined)} />}
-      <Modal title="手动绑定本机店铺" open={Boolean(pendingImport)} confirmLoading={importShops.isPending}
+      <Modal
+        title="手动绑定本机店铺"
+        open={Boolean(pendingImport)}
+        confirmLoading={importShops.isPending}
         onCancel={() => { if (!importShops.isPending) setPendingImport(undefined); }}
-        onOk={() => { if (pendingImport) importShops.mutate(pendingImport); }} okText="确认绑定">
+        onOk={() => { if (pendingImport) importShops.mutate(pendingImport); }}
+        okText="确认绑定"
+      >
         <p>以下店铺将绑定到云账号 {pendingImport?.userId}。同 AppID 的云端配置会保留。</p>
         <ul>{pendingImport?.shops.map(shop => <li key={shop.id}>{shop.name}（{shop.appId}）</li>)}</ul>
       </Modal>
@@ -222,9 +242,9 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
         onCancel={() => { if (!binding) { setBindOpen(false); setEditing(undefined); form.resetFields(); } }}
         onOk={handleBind}
         confirmLoading={binding}
-        okText={editing ? "保存" : "绑定"}
+        okText={editing ? '保存' : '绑定'}
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" preserve={false} initialValues={editing && { name: editing.name, appId: editing.config.appId }}>
           <Form.Item
@@ -239,14 +259,14 @@ const StoreManagementPage: React.FC<StoreManagementPageProps> = ({
             label="AppID"
             rules={[{ required: true, message: '请填 AppID' }]}
           >
-            <Input disabled={Boolean(editing)} placeholder="微信公众平台 → 开发管理 → 开发者ID" />
+            <Input disabled={Boolean(editing)} placeholder="微信公众平台 → 开发管理 → 开发者 ID" />
           </Form.Item>
           <Form.Item
             name="appSecret"
             label="AppSecret"
             rules={[{ required: !editing, message: '请填 AppSecret' }]}
           >
-            <Input.Password placeholder={editing ? "留空则保留当前 AppSecret" : "加密保存到当前云账号"} />
+            <Input.Password placeholder={editing ? '留空则保留当前 AppSecret' : '加密保存到当前云账号'} />
           </Form.Item>
         </Form>
       </Modal>

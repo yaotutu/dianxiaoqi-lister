@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Popconfirm, Popover, Select, Space, Table, Tag, Typography } from 'antd';
+import { DeleteOutlined, QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { PageHeader } from '../../components/PageHeader';
 import { queryKeys } from '../../query/query-keys';
-import { DRAFT_BOX_PAGE_SIZE, DRAFT_BOX_SORT_FIELDS, draftBoxStatusLabels, type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxSort, type DraftBoxStatus } from '../../shared/draft-box';
+import {
+  DRAFT_BOX_PAGE_SIZE, DRAFT_BOX_SORT_FIELDS, draftBoxStatusLabels,
+  type DraftBoxDeleteItem, type DraftBoxFilter, type DraftBoxRow, type DraftBoxSort, type DraftBoxStatus,
+} from '../../shared/draft-box';
 import { extensionApi } from '../../shared/extension-api';
 import { serverSortColumn, sortFromColumn } from '../../shared/table-sort-columns';
 import type { Account } from '../../shared/types';
@@ -13,17 +18,24 @@ const filterOptions = [
   ...Object.entries(draftBoxStatusLabels).map(([value, label]) => ({ value, label })),
 ];
 
-export default function DraftBoxPage({ accounts, selectedAccount, onShopChange }: {
+export default function DraftBoxPage({ accounts, selectedAccount, onShopChange, embedded }: {
   accounts: Account[];
   selectedAccount?: string;
   onShopChange: (id: string) => void;
+  embedded?: boolean;
 }) {
   const account = accounts.find(item => item.id === selectedAccount) ?? accounts[0];
   return (
     <div className="workspace-page">
+      {!embedded && (
+        <PageHeader
+          title="草稿箱"
+          description="查看微信小店当前草稿状态，并支持一键全选与清理失效草稿（状态 8）。"
+        />
+      )}
       {account
         ? <ShopDraftBox key={account.id} account={account} accounts={accounts} onShopChange={onShopChange} />
-        : <Alert title="请先在店铺管理中绑定微信小店" type="info" />}
+        : <Alert showIcon title="请先在店铺管理中绑定微信小店" type="info" />}
     </div>
   );
 }
@@ -121,34 +133,104 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
   const error = remove.error ?? selectAll.error ?? refresh.error ?? drafts.error;
 
   return (
-    <Card title="草稿箱" extra={
-      <Space wrap>
-        <Select aria-label="店铺" value={accountId} style={{ width: 160 }} disabled={working}
-          options={accounts.map(item => ({ label: item.name, value: item.id }))} onChange={onShopChange} />
-        <Select<DraftBoxFilter> aria-label="草稿状态" value={filter} options={filterOptions} style={{ width: 140 }}
-          disabled={working} onChange={value => { setFilter(value); setCursors(['']); setSelection([]); remove.reset(); selectAll.reset(); }} />
-        <Button loading={drafts.isFetching || refresh.isPending} disabled={working} onClick={() => refresh.mutate()}>刷新</Button>
-      </Space>
-    }>
+    <Card>
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-        {error && <Alert type="error" title={error.message} />}
-        {Boolean(drafts.data?.failedReads) && <Alert type="warning" title={`${drafts.data?.failedReads} 条草稿详情读取失败`} />}
-        {Boolean(selectAll.data?.failedReads) && <Alert type="warning" title={`全选时有 ${selectAll.data?.failedReads} 条草稿详情读取失败`} />}
-        {remove.data && <Alert type={issues.length ? 'warning' : 'success'} title={`已删除 ${removed} 条草稿`}
-          description={issues.length > 0 && <ul>{issues.map(item => (
-            <li key={item.productId}>{item.productId} · {outcomes[item.outcome]}{item.message && `：${item.message}`}</li>
-          ))}</ul>} />}
-        <Space wrap>
-          <Button disabled={busy || (!rows.some(row => row.deletable) && !hasNext && cursors.length === 1)}
-            loading={selectAll.isPending} onClick={() => selectAll.mutate()}>全选可删除草稿</Button>
-          <Popconfirm title={`永久删除「${account.name}」的 ${selection.length} 条失效草稿？`}
-            description="微信小店中的草稿删除后无法恢复。"
-            okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate(selection)}>
-            <Button danger disabled={busy || selection.length === 0} loading={remove.isPending}>删除所选（{selection.length}）</Button>
-          </Popconfirm>
-          <Typography.Text type="secondary">仅状态 8 的失效草稿可删除</Typography.Text>
-        </Space>
-        <Table<DraftBoxRow> size="small" tableLayout="fixed" scroll={{ x: 680 }} rowKey="productId" dataSource={rows} loading={drafts.isFetching} pagination={false}
+        <div className="workspace-toolbar">
+          <Space wrap>
+            <Select
+              aria-label="店铺"
+              value={accountId}
+              style={{ width: 170 }}
+              disabled={working}
+              options={accounts.map(item => ({ label: item.name, value: item.id }))}
+              onChange={onShopChange}
+            />
+            <Select<DraftBoxFilter>
+              aria-label="草稿状态"
+              value={filter}
+              options={filterOptions}
+              style={{ width: 150 }}
+              disabled={working}
+              onChange={value => { setFilter(value); setCursors(['']); setSelection([]); remove.reset(); selectAll.reset(); }}
+            />
+            <Button
+              icon={<ReloadOutlined />}
+              loading={drafts.isFetching || refresh.isPending}
+              disabled={working}
+              onClick={() => refresh.mutate()}
+            >
+              刷新草稿
+            </Button>
+          </Space>
+
+          <Space wrap size="small">
+            <Button
+              disabled={busy || (!rows.some(row => row.deletable) && !hasNext && cursors.length === 1)}
+              loading={selectAll.isPending}
+              onClick={() => selectAll.mutate()}
+            >
+              全选失效草稿
+            </Button>
+            <Popconfirm
+              title={`永久删除「${account.name}」的 ${selection.length} 条失效草稿？`}
+              description="微信小店中的草稿删除后无法恢复。"
+              okText="删除"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => remove.mutate(selection)}
+            >
+              <Button danger icon={<DeleteOutlined />} disabled={busy || selection.length === 0} loading={remove.isPending}>
+                删除所选（{selection.length}）
+              </Button>
+            </Popconfirm>
+            <Popover
+              trigger="click"
+              title="什么是失效草稿（状态 8）？"
+              content={(
+                <div style={{ maxWidth: 300 }}>
+                  商品曾经提交审核但未通过，需要修改后再重新创建上架。插件仅允许清理仍处于状态 8 的失效草稿，防止误删审核中或正常草稿。
+                </div>
+              )}
+            >
+              <Button type="text" size="small" aria-label="查看失效草稿说明" icon={<QuestionCircleOutlined />}>
+                仅可删状态 8
+              </Button>
+            </Popover>
+          </Space>
+        </div>
+
+        {error && <Alert showIcon type="error" title={error.message} />}
+        {Boolean(drafts.data?.failedReads) && (
+          <Alert showIcon type="warning" title={`${drafts.data?.failedReads} 条草稿详情读取失败`} />
+        )}
+        {Boolean(selectAll.data?.failedReads) && (
+          <Alert showIcon type="warning" title={`全选时有 ${selectAll.data?.failedReads} 条草稿详情读取失败`} />
+        )}
+        {remove.data && (
+          <Alert
+            showIcon
+            type={issues.length ? 'warning' : 'success'}
+            title={`已删除 ${removed} 条失效草稿`}
+            description={issues.length > 0 && (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {issues.map(item => (
+                  <li key={item.productId}>
+                    {item.productId} · {outcomes[item.outcome]}{item.message && `：${item.message}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
+        )}
+
+        <Table<DraftBoxRow>
+          size="small"
+          tableLayout="fixed"
+          scroll={{ x: 680 }}
+          rowKey="productId"
+          dataSource={rows}
+          loading={drafts.isFetching}
+          pagination={false}
           onChange={(_, _filters, sorter, action) => {
             if (action.action !== 'sort' || working) return;
             setSort(sortFromColumn(sorter, DRAFT_BOX_SORT_FIELDS));
@@ -163,20 +245,42 @@ function ShopDraftBox({ account, accounts, onShopChange }: {
           }}
           columns={[
             { title: '商品', dataIndex: 'title', ellipsis: true, ...serverSortColumn('title', sort) },
-            { title: '微信商品 ID', width: 165, dataIndex: 'productId', ...serverSortColumn('productId', sort) },
             {
-              title: '草稿状态', width: 170, ...serverSortColumn('state', sort), render: (_, row) => (
-                <Tag color={statusColors[row.state]}>{draftBoxStatusLabels[row.state]}{row.editStatus === undefined ? '' : `（${row.editStatus}）`}</Tag>
+              title: '微信商品 ID',
+              width: 175,
+              dataIndex: 'productId',
+              ...serverSortColumn('productId', sort),
+              render: (id: string) => <Typography.Text className="tabular-nums" copyable>{id}</Typography.Text>,
+            },
+            {
+              title: '草稿状态',
+              width: 175,
+              ...serverSortColumn('state', sort),
+              render: (_, row) => (
+                <Tag variant="outlined" color={statusColors[row.state]}>
+                  {draftBoxStatusLabels[row.state]}{row.editStatus === undefined ? '' : `（${row.editStatus}）`}
+                </Tag>
               ),
             },
-          ]} />
-        <Space>
-          <Button disabled={busy || cursors.length === 1} onClick={() => setCursors(items => items.slice(0, -1))}>上一页</Button>
-          <Typography.Text>第 {cursors.length} 页</Typography.Text>
-          <Button disabled={busy || !hasNext} onClick={() => {
-            if (nextCursor) setCursors(items => [...items, nextCursor]);
-          }}>下一页</Button>
-        </Space>
+          ]}
+        />
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <Typography.Text type="secondary" className="tabular-nums">
+            本页 {rows.length} 条{selection.length > 0 ? ` · 已选 ${selection.length} 条` : ''}
+          </Typography.Text>
+          <Space size={10}>
+            <Button disabled={busy || cursors.length === 1} onClick={() => setCursors(items => items.slice(0, -1))}>
+              上一页
+            </Button>
+            <Typography.Text type="secondary" className="tabular-nums">第 {cursors.length} 页</Typography.Text>
+            <Button disabled={busy || !hasNext} onClick={() => {
+              if (nextCursor) setCursors(items => [...items, nextCursor]);
+            }}>
+              下一页
+            </Button>
+          </Space>
+        </div>
       </Space>
     </Card>
   );

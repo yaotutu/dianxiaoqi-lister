@@ -1,6 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Tag } from 'antd';
+import { RightOutlined } from '@ant-design/icons';
+import { Tooltip } from 'antd';
 import { queryKeys } from '../query/query-keys';
 import { extensionApi } from '../shared/extension-api';
 import { WISHOP_SERVER_ORIGIN } from '../shared/wishop-server';
@@ -9,7 +10,9 @@ interface WishopServerIndicatorProps {
   onClick?: () => void;
 }
 
-/** 侧边栏底部的店小七服务端状态指示器，点击可跳转设置页。 */
+type StatusTone = 'success' | 'warning' | 'error' | 'default';
+
+/** 侧边栏底部的店小七服务端状态胶囊，使用语义化 button 支持键盘焦点与跳转设置。 */
 export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ onClick }) => {
   const settingsQuery = useQuery({
     queryKey: queryKeys.appSettings.item,
@@ -28,43 +31,48 @@ export const WishopServerIndicator: React.FC<WishopServerIndicatorProps> = ({ on
     retry: false,
   });
 
-  const style: React.CSSProperties = { cursor: onClick ? 'pointer' : 'default' };
+  let tone: StatusTone = 'default';
+  let label = '服务端检测中…';
+  let tooltip = `正在检查 ${baseUrl}`;
 
   if (settingsQuery.isPending || (configured && pingQuery.isPending)) {
-    return <Tag color="default" style={style} onClick={onClick}>服务端检测中</Tag>;
-  }
-
-  if (!configured) {
-    return <Tag color="warning" style={style} onClick={onClick}>服务端未配置</Tag>;
-  }
-
-  if (pingQuery.isError || !pingQuery.data) {
-    const title = pingQuery.error instanceof Error ? pingQuery.error.message : '无法连接店小七服务端';
-    const isAuthError = /令牌|401|UNAUTHORIZED/iu.test(title);
-    return (
-      <Tag color={isAuthError ? 'warning' : 'error'} style={style} title={title} onClick={onClick}>
-        {isAuthError ? '服务端未授权' : '服务端离线'}
-      </Tag>
-    );
-  }
-
-  const { db, catalog, llm } = pingQuery.data.ready;
-  if (!db || !catalog || !llm) {
-    return (
-      <Tag
-        color="warning"
-        style={style}
-        title={`数据库:${db ? '正常' : '异常'} 类目表:${catalog ? '已加载' : '未加载'} 模型:${llm ? '就绪' : '未配置'}`}
-        onClick={onClick}
-      >
-        服务端未就绪
-      </Tag>
-    );
+    tone = 'default';
+    label = '服务端检测中…';
+  } else if (!configured) {
+    tone = 'warning';
+    label = '服务端未配置';
+    tooltip = '点击前往「系统设置」配置店小七服务端账号';
+  } else if (pingQuery.isError || !pingQuery.data) {
+    const reason = pingQuery.error instanceof Error ? pingQuery.error.message : '无法连接店小七服务端';
+    const isAuthError = /令牌|401|UNAUTHORIZED/iu.test(reason);
+    tone = isAuthError ? 'warning' : 'error';
+    label = isAuthError ? '服务端未授权' : '服务端离线';
+    tooltip = `${reason}（点击前往设置）`;
+  } else {
+    const { db, catalog, llm } = pingQuery.data.ready;
+    if (!db || !catalog || !llm) {
+      tone = 'warning';
+      label = '服务端未就绪';
+      tooltip = `数据库:${db ? '正常' : '异常'} 类目表:${catalog ? '已加载' : '未加载'} 模型:${llm ? '就绪' : '未配置'}（点击检查）`;
+    } else {
+      tone = 'success';
+      label = '服务端在线';
+      tooltip = `已连接 ${baseUrl} · 身份：${pingQuery.data.client}`;
+    }
   }
 
   return (
-    <Tag color="success" style={style} title={`已连接 ${baseUrl}（身份：${pingQuery.data.client}）`} onClick={onClick}>
-      服务端在线
-    </Tag>
+    <Tooltip title={tooltip} placement="right">
+      <button
+        type="button"
+        className={`workspace-status-pill workspace-status-pill--${tone}`}
+        onClick={onClick}
+        aria-label={`店小七服务端状态：${label}`}
+      >
+        <span className="workspace-status-pill__dot" aria-hidden="true" />
+        <span className="workspace-status-pill__label">{label}</span>
+        <RightOutlined className="workspace-status-pill__hint" aria-hidden="true" />
+      </button>
+    </Tooltip>
   );
 };

@@ -1,55 +1,342 @@
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --surface-canvas: #F4F6F8;
+  --surface-sider: #F8FAFC;
+  --surface-card: #FFFFFF;
+  --border-subtle: #E5E7EB;
+  --border-strong: #D1D5DB;
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+  --brand-primary: #2563EB;
+  --brand-hover: #1D4ED8;
+  --brand-tint: #EFF6FF;
+}
+
 body {
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-    'Noto Color Emoji';
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: #DBEAFE;
+  color: #1E3A8A;
 }
 
 #root {
-  height: 100vh;
+  min-height: 100vh;
 }
 
-/* 桌面工作台保留稳定导航，数据表通过组件自身横向滚动。 */
-.workspace { min-height: 100vh; }
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 桌面工作台：稳定侧栏导航 + 统一浅灰画布。 */
+.workspace {
+  min-height: 100vh;
+  background: var(--surface-canvas);
+}
+
 .workspace-sidebar {
   position: sticky;
   top: 0;
   height: 100vh;
   overflow: hidden;
+  background: var(--surface-sider);
 }
+
 .workspace-sidebar-inner {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
-.workspace-main { min-width: 0; }
+
+.workspace-main {
+  min-width: 0;
+  background: var(--surface-canvas);
+}
+
 .workspace-brand {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 10px 0;
+  padding: 14px 14px 10px;
   white-space: nowrap;
 }
+
+.workspace-brand-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.workspace-brand-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.workspace-brand-version {
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .workspace-sidebar-footer {
   display: grid;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 10px 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-sider);
 }
-.workspace-shop-select { width: 168px; }
-.workspace-content { padding: 16px 20px 24px; min-width: 0; }
-.workspace-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
-.workspace-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.workspace-page-heading h2 { margin-block: 0 4px; }
-.workspace-page .ant-card-head h2 { margin: 0; font-size: inherit; }
-.copy-stage { width: 100%; }
-.copy-link-form { max-width: 740px; }
-.workspace-empty { padding-block: 24px; }
+
+/* 方案 A 扁平导航：分组标题不额外右推子项，一级入口统一左对齐，二级仅用轻缩进与引导线。 */
+.workspace-nav .ant-menu-item-group-title {
+  padding: 12px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.workspace-nav .ant-menu-item-group-list > .ant-menu-item,
+.workspace-nav > .ant-menu-submenu > .ant-menu-submenu-title {
+  padding-inline: 10px !important;
+  margin-inline: 8px;
+  width: calc(100% - 16px);
+}
+
+.workspace-nav .ant-menu-sub {
+  margin-left: 18px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.workspace-nav .ant-menu-sub .ant-menu-item {
+  padding-left: 14px !important;
+  padding-right: 10px !important;
+  margin-inline: 6px;
+  width: calc(100% - 12px);
+}
+
+/* 侧边栏状态胶囊按钮：语义化 button，支持键盘焦点与平滑悬停反馈。 */
+.workspace-status-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.workspace-status-pill:hover {
+  border-color: var(--border-strong);
+  background: #F9FAFB;
+}
+
+.workspace-status-pill:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
+}
+
+.workspace-status-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.workspace-status-pill__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.workspace-status-pill__hint {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  opacity: 0.55;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.workspace-status-pill:hover .workspace-status-pill__hint {
+  opacity: 0.95;
+}
+
+.workspace-status-pill--success .workspace-status-pill__dot {
+  background: #16A34A;
+}
+
+.workspace-status-pill--warning .workspace-status-pill__dot {
+  background: #D97706;
+}
+
+.workspace-status-pill--error .workspace-status-pill__dot {
+  background: #DC2626;
+}
+
+.workspace-status-pill--default .workspace-status-pill__dot {
+  background: #9CA3AF;
+}
+
+.workspace-content {
+  padding: 20px 24px 28px;
+  min-width: 0;
+}
+
+.workspace-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  max-width: 1520px;
+}
+
+/* 统一页面顶部骨架：标题 + 定位说明 + 右侧唯一主操作 */
+.workspace-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  min-width: 0;
+}
+
+.workspace-page-header__main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workspace-page-header__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.workspace-page-header__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  text-wrap: balance;
+}
+
+.workspace-page-header__desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.workspace-page-header__extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 页面工具栏：筛选与辅助控件左对齐，主要动作或状态靠右 */
+.workspace-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+/* 全页编辑顶部吸顶动作条 */
+.workspace-sticky-bar {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+/* 页头统计数量徽章 */
+.workspace-meta-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.workspace-time-nowrap {
+  white-space: nowrap;
+}
+
+/* 商品库批量上下文操作条 */
+.workspace-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid #BFDBFE;
+  border-radius: 8px;
+  background: var(--brand-tint);
+}
+
+.workspace-empty {
+  padding-block: 32px;
+}
 
 /* 商品 ID 和复制按钮作为一个整体显示，数字等宽便于逐行比对。 */
-.workspace-copy-id { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.workspace-copy-id {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 /* 标题使用表格剩余空间，填满后才省略。 */
 .workspace-table-title {
@@ -59,4 +346,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 表单双列/多列自适应网格 */
+.workspace-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-status-pill {
+    transition: none;
+  }
 }

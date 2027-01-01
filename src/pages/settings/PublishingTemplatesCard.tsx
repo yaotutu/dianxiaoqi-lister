@@ -200,14 +200,14 @@ export default function PublishingTemplatesCard() {
               dataIndex: 'priceMultiplier',
               sorter: (a, b) => a.priceMultiplier - b.priceMultiplier,
               width: 120,
-              render: (value: number) => `× ${value}`,
+              render: (value: number) => <span className="tabular-nums">× {value}</span>,
             },
             {
               title: 'SKU 价格门槛',
               key: 'minSkuPriceFen',
               width: 135,
               sorter: (a, b) => compareTableNumber(a.minSkuPriceFen || undefined, b.minSkuPriceFen || undefined),
-              render: (_, item) => item.minSkuPriceFen ? `¥${(item.minSkuPriceFen / 100).toFixed(2)}` : '未设置',
+              render: (_, item) => <span className="tabular-nums">{item.minSkuPriceFen ? `¥${(item.minSkuPriceFen / 100).toFixed(2)}` : '未设置'}</span>,
             },
             {
               title: '操作',

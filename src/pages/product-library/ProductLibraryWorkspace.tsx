@@ -1,12 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { Tabs } from 'antd';
+import { Segmented } from 'antd';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { extensionApi } from '../../shared/extension-api';
 import ProductLibraryPage from './ProductLibraryPage';
 
-type Props = Omit<ComponentProps<typeof ProductLibraryPage>, 'source'>;
+type Props = Omit<ComponentProps<typeof ProductLibraryPage>, 'source' | 'sourceSwitcher'>;
 
-/** 商品库共享一个入口，两个来源各自保留查询和勾选状态。 */
+/**
+ * 商品库共享工作区入口。
+ * 取消外层 Tabs 套 Card 的双层嵌套，改为把本地/云端切换器直接融入页面顶部，
+ * 两个来源各自保持独立挂载状态以保留筛选、分页和勾选。
+ */
 export default function ProductLibraryWorkspace(props: Props) {
   const [activeTab, setActiveTab] = useState('local');
   const access = useQuery({
@@ -24,14 +28,31 @@ export default function ProductLibraryWorkspace(props: Props) {
     if (!canReadCloud) setActiveTab('local');
   }, [canReadCloud]);
 
-  return <Tabs
-    activeKey={canReadCloud ? activeTab : 'local'}
-    onChange={setActiveTab}
-    items={[
-      { key: 'local', label: '本地商品', children: <ProductLibraryPage {...props} /> },
-      ...(canReadCloud
-        ? [{ key: 'cloud', label: '云端商品', children: <ProductLibraryPage {...props} source="cloud" /> }]
-        : []),
-    ]}
-  />;
+  const currentTab = canReadCloud ? activeTab : 'local';
+  const sourceItems = [
+    { key: 'local', label: '本地商品' },
+    ...(canReadCloud ? [{ key: 'cloud', label: '云端商品' }] : []),
+  ];
+
+  const sourceSwitcher = canReadCloud ? (
+    <Segmented
+      aria-label="商品库来源"
+      value={currentTab}
+      onChange={value => setActiveTab(String(value))}
+      options={sourceItems.map(item => ({ value: item.key, label: item.label }))}
+    />
+  ) : undefined;
+
+  return (
+    <>
+      <div hidden={currentTab !== 'local'}>
+        <ProductLibraryPage {...props} sourceSwitcher={sourceSwitcher} />
+      </div>
+      {canReadCloud && (
+        <div hidden={currentTab !== 'cloud'}>
+          <ProductLibraryPage {...props} source="cloud" sourceSwitcher={sourceSwitcher} />
+        </div>
+      )}
+    </>
+  );
 }

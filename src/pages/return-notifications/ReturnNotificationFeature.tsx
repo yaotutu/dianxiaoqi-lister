@@ -1,54 +1,97 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { NotificationOutlined, QqOutlined } from '@ant-design/icons';
+import {
+  CheckSquareFilled,
+  BorderOutlined,
+  NotificationOutlined,
+  QqOutlined,
+  ReloadOutlined,
+  SendOutlined,
+} from '@ant-design/icons';
 import {
   Alert,
-  Badge,
   Button,
   Card,
-  Checkbox,
-  Col,
-  ConfigProvider,
   Divider,
   Empty,
   Flex,
-  Form,
   Input,
-  Radio,
-  Row,
+  Segmented,
   Select,
   Space,
   Spin,
   Switch,
+  Table,
   Tag,
   Tooltip,
   Typography,
   message,
 } from 'antd';
+import { CompactTime } from '../../components/CompactTime';
+import { PageHeader } from '../../components/PageHeader';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import type {
   ReturnNotificationChannelInput,
-  ReturnNotificationProvider,
+  ReturnNotificationOverview,
   ReturnNotificationShop,
 } from '../../shared/return-notifications';
 import type { ShopScope } from '../../shared/shop-binding';
-import { QQNotificationBinding } from './QQNotificationBinding';
+import { QQNotificationBinding, type ChannelTestFeedback } from './QQNotificationBinding';
 
 const eventHints: Record<string, string> = {
   'after-sale.return': '买家寄回商品，商家确认后退款',
   'after-sale.refund': '无需寄回商品，直接退款',
 };
+
 const providerHints: Record<string, string> = {
-  qq: '扫码授权机器人，消息推送到手机 QQ',
-  bark: '推送到 iPhone 的 Bark 应用',
-};
-const providerIcons: Record<string, React.ReactNode> = {
-  qq: <QqOutlined />,
-  bark: <NotificationOutlined />,
+  qq: '扫码授权机器人，消息实时推送到手机 QQ',
+  bark: '通过自建或官方 Bark 服务推送到 iPhone',
 };
 
-/** 退货通知的开关和运行状态归属于当前云账号。 */
+type ViewMode = 'config' | 'status';
+
+interface DraftConfig {
+  events: string[];
+  allShops: boolean;
+  shopIds: string[];
+  qqEnabled: boolean;
+  barkEnabled: boolean;
+  barkBaseUrl: string;
+  barkKey: string;
+}
+
+function buildBaselineDraft(overview: ReturnNotificationOverview): DraftConfig {
+  const { settings, events, providers } = overview;
+  const barkInfo = providers.find(option => option.id === 'bark');
+  const savedQQ = settings?.channels.find(channel => channel.provider === 'qq');
+  const savedBark = settings?.channels.find(channel => channel.provider === 'bark');
+  return {
+    events: settings?.events ?? events.map(event => event.id),
+    allShops: settings?.allShops ?? true,
+    shopIds: settings?.allShops ? [] : settings?.shopIds ?? [],
+    qqEnabled: Boolean(savedQQ),
+    barkEnabled: Boolean(savedBark),
+    barkBaseUrl: savedBark?.baseUrl ?? barkInfo?.defaultBaseUrl ?? '',
+    barkKey: '',
+  };
+}
+
+function sortStrings(values: string[]): string[] {
+  return [...new Set(values)].sort();
+}
+
+function sameStringList(left: string[], right: string[]): boolean {
+  const a = sortStrings(left);
+  const b = sortStrings(right);
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function normalizeBase(url: string): string {
+  return url.trim().replace(/\/+$/u, '');
+}
+
+/** 退货通知主工作台：Layout 1（页头总览 + 即时总开关 + 分段切换配置与运行监控 + 单渠道独立测试 + 脏态保存条）。 */
 export function ReturnNotificationFeature({ scope }: { scope: ShopScope }) {
   const query = useQuery({
     queryKey: queryKeys.returnNotifications.settings(scope),
@@ -56,272 +99,665 @@ export function ReturnNotificationFeature({ scope }: { scope: ShopScope }) {
     retry: false,
     refetchInterval: query => query.state.data?.settings?.enabled ? 15_000 : false,
   });
-  if (!query.data) return query.error ? <Alert type="error" showIcon title={query.error.message} action={
-    <Button size="small" onClick={() => void query.refetch()}>重试</Button>
-  } /> : <Flex justify="center" style={{ paddingBlock: 48 }}><Spin /></Flex>;
-  const defaultProvider = query.data.providers?.[0];
-  if (!defaultProvider) return <Alert type="warning" showIcon title="退货通知服务暂未提供可用渠道" />;
-  return <>
-    {query.error && <Alert type="warning" showIcon title="暂时无法刷新退货通知状态" style={{ marginBottom: 16 }} />}
-    <ReturnNotificationForm scope={scope} overview={query.data} defaultProvider={defaultProvider} />
-  </>;
-}
 
-type NotificationFormValues = {
-  enabled: boolean;
-  allShops: boolean;
-  shopIds: string[];
-  events: string[];
-  providers: ReturnNotificationProvider['id'][];
-  baseUrl?: string;
-  key?: string;
-};
-
-function ReturnNotificationForm({ scope, overview, defaultProvider }: {
-  scope: ShopScope;
-  overview: Awaited<ReturnType<typeof extensionApi.returnNotifications.read>>;
-  defaultProvider: ReturnNotificationProvider;
-}) {
-  const client = useQueryClient();
-  const [form] = Form.useForm<NotificationFormValues>();
-  const [busy, setBusy] = useState<'save' | 'test'>();
-  const [error, setError] = useState<string>();
-  const { settings: current, shops, providers: availableProviders, events, qqBound } = overview;
-  const savedEnabled = current?.enabled ?? false;
-  const enabled = Form.useWatch('enabled', form) ?? savedEnabled;
-  const allShops = Form.useWatch('allShops', form) ?? current?.allShops ?? false;
-  const selectedProviders = Form.useWatch('providers', form) ?? current?.channels.map(channel => channel.provider)
-    ?? [defaultProvider.id];
-  const includesQQ = selectedProviders.includes('qq');
-  const includesBark = selectedProviders.includes('bark');
-  const barkInfo = availableProviders.find(option => option.id === 'bark');
-  const savedBark = current?.channels.find(channel => channel.provider === 'bark');
-  const baseUrl = Form.useWatch('baseUrl', form) ?? savedBark?.baseUrl ?? barkInfo?.defaultBaseUrl ?? '';
-  const retainedKey = includesBark && Boolean(savedBark && savedBark.hasKey &&
-    savedBark.baseUrl === baseUrl.trim().replace(/\/+$/u, ''));
-  const needsQQBinding = includesQQ && !qqBound;
-  const fieldsDisabled = !enabled || Boolean(busy);
-  const monitoredShops = current?.allShops
-    ? shops
-    : shops.filter(shop => current?.shopIds.includes(shop.appId));
-
-  function removeQQChannel() {
-    const remainingProviders = (form.getFieldValue('providers') as ReturnNotificationProvider['id'][] | undefined)
-      ?.filter(provider => provider !== 'qq') ?? [];
-    form.setFieldsValue({
-      providers: remainingProviders,
-      enabled: remainingProviders.length ? form.getFieldValue('enabled') : false,
-    });
+  if (!query.data) {
+    return query.error ? (
+      <div className="workspace-page">
+        <PageHeader title="退货通知" description="开启后由服务端持续监控微信小店售后并推送，关闭 Chrome 浏览器仍有效。" />
+        <Alert
+          type="error"
+          showIcon
+          title={query.error.message}
+          action={<Button size="small" onClick={() => void query.refetch()}>重试</Button>}
+        />
+      </div>
+    ) : (
+      <Flex justify="center" style={{ paddingBlock: 64 }}><Spin /></Flex>
+    );
   }
 
-  async function run(action: 'save' | 'test', values: NotificationFormValues) {
-    const channels: ReturnNotificationChannelInput[] = (values.providers ?? selectedProviders).map(provider => provider === 'qq'
-      ? { provider: 'qq' }
-      : { provider: 'bark', baseUrl: values.baseUrl ?? '', key: values.key || undefined });
-    setBusy(action);
-    setError(undefined);
-    try {
-      if (action === 'save') {
-        await extensionApi.returnNotifications.save(scope, {
-          enabled: values.enabled, allShops: values.allShops,
-          shopIds: values.allShops ? [] : values.shopIds ?? [], events: values.events,
-          channels,
-        });
-        form.setFieldValue('key', '');
-        await client.invalidateQueries({ queryKey: queryKeys.returnNotifications.settings(scope), exact: true });
-        message.success('已保存退货通知设置');
-      } else {
-        for (const input of channels) await extensionApi.returnNotifications.test(scope, input);
-        message.success(`${channels.length} 个推送渠道均已接收测试通知`);
+  if (!query.data.providers.length) {
+    return (
+      <div className="workspace-page">
+        <PageHeader title="退货通知" />
+        <Alert type="warning" showIcon title="退货通知服务暂未提供可用推送渠道" />
+      </div>
+    );
+  }
+
+  return (
+    <ReturnNotificationWorkbench
+      scope={scope}
+      overview={query.data}
+      refreshing={query.isFetching}
+      refreshError={Boolean(query.error)}
+      onRefresh={() => void query.refetch()}
+    />
+  );
+}
+
+function ReturnNotificationWorkbench({
+  scope,
+  overview,
+  refreshing,
+  refreshError,
+  onRefresh,
+}: {
+  scope: ShopScope;
+  overview: ReturnNotificationOverview;
+  refreshing: boolean;
+  refreshError: boolean;
+  onRefresh: () => void;
+}) {
+  const client = useQueryClient();
+  const [view, setView] = useState<ViewMode>('config');
+  const [busy, setBusy] = useState<'save' | 'toggle' | 'test-qq' | 'test-bark'>();
+  const [actionError, setActionError] = useState<string>();
+  const [qqFeedback, setQqFeedback] = useState<ChannelTestFeedback>();
+  const [barkFeedback, setBarkFeedback] = useState<ChannelTestFeedback>();
+
+  const baseline = useMemo(() => buildBaselineDraft(overview), [overview]);
+  const [draft, setDraft] = useState<DraftConfig>(baseline);
+
+  const savedEnabled = overview.settings?.enabled ?? false;
+  const savedBark = overview.settings?.channels.find(channel => channel.provider === 'bark');
+  const barkInfo = overview.providers.find(option => option.id === 'bark');
+  const retainedBarkKey = Boolean(
+    savedBark?.hasKey && savedBark.baseUrl && savedBark.baseUrl === normalizeBase(draft.barkBaseUrl),
+  );
+
+  // 未处于脏态时自动同步远端最新快照，避免覆盖用户正在填写的内容。
+  const isDirty = useMemo(() => {
+    if (!sameStringList(draft.events, baseline.events)) return true;
+    if (draft.allShops !== baseline.allShops) return true;
+    if (!draft.allShops && !sameStringList(draft.shopIds, baseline.shopIds)) return true;
+    if (draft.qqEnabled !== baseline.qqEnabled) return true;
+    if (draft.barkEnabled !== baseline.barkEnabled) return true;
+    if (draft.barkEnabled && normalizeBase(draft.barkBaseUrl) !== normalizeBase(baseline.barkBaseUrl)) return true;
+    if (draft.barkKey.trim().length > 0) return true;
+    return false;
+  }, [baseline, draft]);
+
+  useEffect(() => {
+    if (!isDirty) {
+      setDraft(baseline);
+    }
+  }, [baseline, isDirty]);
+
+  const monitoredShops = overview.settings?.allShops
+    ? overview.shops
+    : overview.shops.filter(shop => overview.settings?.shopIds.includes(shop.appId));
+
+  const issueShopCount = monitoredShops.filter(
+    shop => Boolean(shop.issue) || shop.deliveries.some(delivery => delivery.state === 'failed' || Boolean(delivery.issue)),
+  ).length;
+
+  /** 组装当前草稿对应的渠道配置，并返回校验错误（如有）。 */
+  function validateAndBuildChannels(requireAtLeastOne: boolean): { channels: ReturnNotificationChannelInput[]; error?: string } {
+    const channels: ReturnNotificationChannelInput[] = [];
+    if (draft.qqEnabled) {
+      if (!overview.qqBound) {
+        return { channels: [], error: '已启用 QQ 推送，请先完成扫码绑定后再开启或保存' };
       }
+      channels.push({ provider: 'qq' });
+    }
+    if (draft.barkEnabled) {
+      const base = draft.barkBaseUrl.trim();
+      const key = draft.barkKey.trim();
+      if (!base) {
+        return { channels: [], error: '已启用 Bark 推送，请填写推送服务地址' };
+      }
+      if (!key && !retainedBarkKey) {
+        return { channels: [], error: '已启用 Bark 推送，请填写 Bark 设备密钥' };
+      }
+      channels.push({ provider: 'bark', baseUrl: base, key: key || undefined });
+    }
+    if (requireAtLeastOne && channels.length === 0) {
+      return { channels: [], error: '请至少启用并配置一个推送渠道（QQ 或 Bark）' };
+    }
+    return { channels };
+  }
+
+  function validateRules(requireShops: boolean): string | undefined {
+    if (draft.events.length === 0) return '请至少选择一种通知事件类型';
+    if (requireShops && !draft.allShops && draft.shopIds.length === 0) {
+      return '请至少选择一家要监控的店铺，或切换为「全部店铺」';
+    }
+    return undefined;
+  }
+
+  async function saveSettings(nextEnabled: boolean, source: 'save' | 'toggle') {
+    setActionError(undefined);
+    if (source === 'toggle' && !nextEnabled) {
+      // 暂停监控时保留已保存的规则与已配好的渠道，立即生效。
+      const preservedChannels: ReturnNotificationChannelInput[] = [];
+      for (const ch of overview.settings?.channels ?? []) {
+        if (ch.provider === 'qq' && overview.qqBound) preservedChannels.push({ provider: 'qq' });
+        if (ch.provider === 'bark' && ch.baseUrl && ch.hasKey) {
+          preservedChannels.push({ provider: 'bark', baseUrl: ch.baseUrl });
+        }
+      }
+      setBusy('toggle');
+      try {
+        await extensionApi.returnNotifications.save(scope, {
+          enabled: false,
+          allShops: overview.settings?.allShops ?? draft.allShops,
+          shopIds: overview.settings?.allShops ? [] : (overview.settings?.shopIds ?? []),
+          events: overview.settings?.events?.length ? overview.settings.events : overview.events.map(e => e.id),
+          channels: preservedChannels,
+        });
+        await client.invalidateQueries({ queryKey: queryKeys.returnNotifications.settings(scope), exact: true });
+        message.success('已暂停退货通知监控');
+      } catch (failure) {
+        setActionError(failure instanceof Error ? failure.message : '暂停监控失败');
+      } finally {
+        setBusy(undefined);
+      }
+      return;
+    }
+
+    const ruleError = validateRules(nextEnabled);
+    if (ruleError) {
+      setView('config');
+      setActionError(ruleError);
+      return;
+    }
+    const { channels, error: channelError } = validateAndBuildChannels(nextEnabled);
+    if (channelError) {
+      setView('config');
+      setActionError(channelError);
+      return;
+    }
+
+    setBusy(source);
+    try {
+      await extensionApi.returnNotifications.save(scope, {
+        enabled: nextEnabled,
+        allShops: draft.allShops,
+        shopIds: draft.allShops ? [] : draft.shopIds,
+        events: draft.events,
+        channels,
+      });
+      setDraft(current => ({ ...current, barkKey: '' }));
+      await client.invalidateQueries({ queryKey: queryKeys.returnNotifications.settings(scope), exact: true });
+      message.success(source === 'toggle' ? '已开启退货通知监控' : '退货通知配置已保存');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '退货通知请求失败');
+      const text = failure instanceof Error ? failure.message : '保存退货通知配置失败';
+      setActionError(text);
     } finally {
       setBusy(undefined);
     }
   }
 
-  async function test() {
-    const fields = ['providers', ...(includesBark ? ['baseUrl', 'key'] : [])];
-    const draft = await form.validateFields(fields).catch(() => undefined);
-    if (draft) await run('test', draft);
+  async function testSingleChannel(provider: 'qq' | 'bark') {
+    if (provider === 'qq') {
+      setQqFeedback(undefined);
+      if (!overview.qqBound) {
+        setQqFeedback({ type: 'error', text: '请先扫码绑定 QQ 机器人' });
+        return;
+      }
+      setBusy('test-qq');
+      try {
+        await extensionApi.returnNotifications.test(scope, { provider: 'qq' });
+        setQqFeedback({ type: 'success', text: 'QQ 测试通知已发送，请在手机 QQ 确认接收情况' });
+      } catch (failure) {
+        setQqFeedback({ type: 'error', text: failure instanceof Error ? failure.message : 'QQ 测试通知发送失败' });
+      } finally {
+        setBusy(undefined);
+      }
+      return;
+    }
+
+    setBarkFeedback(undefined);
+    const baseUrl = draft.barkBaseUrl.trim();
+    const key = draft.barkKey.trim();
+    if (!baseUrl) {
+      setBarkFeedback({ type: 'error', text: '请填写 Bark 推送服务地址' });
+      return;
+    }
+    if (!key && !retainedBarkKey) {
+      setBarkFeedback({ type: 'error', text: '请填写 Bark 设备密钥' });
+      return;
+    }
+    setBusy('test-bark');
+    try {
+      await extensionApi.returnNotifications.test(scope, {
+        provider: 'bark',
+        baseUrl,
+        key: key || undefined,
+      });
+      setBarkFeedback({ type: 'success', text: 'Bark 测试通知已发送，请在 iPhone 确认接收情况' });
+    } catch (failure) {
+      setBarkFeedback({ type: 'error', text: failure instanceof Error ? failure.message : 'Bark 测试通知发送失败' });
+    } finally {
+      setBusy(undefined);
+    }
   }
 
-  return <Form<NotificationFormValues> form={form} layout="vertical" requiredMark={false} disabled={Boolean(busy)}
-    initialValues={{
-      enabled: savedEnabled,
-      allShops: current?.allShops ?? false, shopIds: current?.allShops ? [] : current?.shopIds ?? [],
-      events: current?.events ?? events.map(event => event.id),
-      providers: current?.channels.map(channel => channel.provider) ?? [defaultProvider.id],
-      baseUrl: savedBark?.baseUrl ?? barkInfo?.defaultBaseUrl ?? '',
-    }}
-    onFinish={values => void run('save', values)}>
-    <Row gutter={[16, 16]}>
-      <Col span={24}>
-        <Card size="small">
-          <Flex justify="space-between" align="center" gap={16}>
-            <Space size={8} wrap>
-              <Badge status={enabled ? 'success' : 'default'} />
-              <Typography.Text strong>接收售后通知</Typography.Text>
-              <Typography.Text type="secondary">
-                {enabled ? '已开启，关闭浏览器后仍由服务端监控。' : '已关闭，开启后由服务端持续监控并推送。'}
-              </Typography.Text>
-            </Space>
-            <Form.Item name="enabled" valuePropName="checked" noStyle>
-              <Switch aria-label="接收售后通知" />
-            </Form.Item>
-          </Flex>
-        </Card>
-      </Col>
+  function toggleEvent(eventId: string) {
+    setActionError(undefined);
+    setDraft(current => {
+      const exists = current.events.includes(eventId);
+      const nextEvents = exists ? current.events.filter(id => id !== eventId) : [...current.events, eventId];
+      return { ...current, events: nextEvents };
+    });
+  }
 
-      {!enabled && <Col span={24}>
-        <Alert type="info" showIcon title={savedEnabled
-          ? '已关闭开关，保存设置后停止查询和推送。'
-          : '通知已关闭，以下配置暂不生效。'} />
-      </Col>}
+  const qqProvider = overview.providers.find(p => p.id === 'qq');
+  const barkProvider = barkInfo;
 
-      <Col xs={24} xl={16}>
-        <ConfigProvider componentDisabled={fieldsDisabled}>
-          <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-            <Card size="small" title="通知类型"
-              extra={<Typography.Text type="secondary">满足售后条件时立即推送</Typography.Text>}>
-              <Form.Item name="events" style={{ marginBottom: 0 }}
-                rules={enabled ? [{ type: 'array', min: 1, required: true, message: '请至少选择一种通知类型' }] : []}>
-                <Checkbox.Group options={events.map(event => ({
-                  value: event.id,
-                  label: <OptionLabel title={event.label} description={eventHints[event.id]} />,
-                }))} />
-              </Form.Item>
-            </Card>
-
-            <Card size="small" title="监控店铺"
-              extra={<Typography.Text type="secondary">
-                {allShops ? '以后绑定的店铺也会自动纳入通知' : '只监控选中的店铺'}
-              </Typography.Text>}>
-              <Form.Item name="allShops" style={{ marginBottom: allShops ? 0 : 12 }}>
-                <Radio.Group optionType="button" buttonStyle="solid" options={[
-                  { label: '全部店铺', value: true },
-                  { label: '指定店铺', value: false },
-                ]} />
-              </Form.Item>
-              {!allShops && <Form.Item name="shopIds" style={{ marginBottom: 0 }}
-                rules={[{ type: 'array', required: enabled, message: '请选择要监控的店铺' }]}>
-                <Select mode="multiple" allowClear placeholder="可选择一家或多家微信小店"
-                  options={shops.map(shop => ({ value: shop.appId, label: shop.name }))} />
-              </Form.Item>}
-            </Card>
-
-            <Card size="small" title="推送渠道"
-              extra={<Typography.Text type="secondary">可同时选择多个渠道</Typography.Text>}>
-              <Form.Item name="providers" style={{ marginBottom: 0 }}
-                rules={enabled ? [{ type: 'array', min: 1, required: true, message: '请至少选择一个推送渠道' }] : []}>
-                <Checkbox.Group options={availableProviders.map(option => ({
-                  value: option.id,
-                  label: <OptionLabel title={option.label} description={providerHints[option.id]}
-                    icon={providerIcons[option.id]} />,
-                }))} />
-              </Form.Item>
-              <Space orientation="vertical" size="middle" style={{ width: '100%', marginTop: 16 }}>
-                {includesQQ && <QQNotificationBinding scope={scope} bound={Boolean(qqBound)} disabled={fieldsDisabled}
-                  onRemoved={removeQQChannel} />}
-                {includesBark && barkInfo && <Card size="small" title={barkInfo.label}
-                  extra={<Typography.Text type="secondary">需要公开 HTTPS 地址</Typography.Text>}>
-                  <Row gutter={[16, 16]}>
-                    <Col xs={24} md={12}>
-                      <Form.Item name="baseUrl" label="推送服务地址" style={{ marginBottom: 0 }}
-                        rules={[{ required: enabled, whitespace: true, message: '请填写公开 HTTPS 地址' }]}>
-                        <Input placeholder={barkInfo.baseUrlPlaceholder} maxLength={512} />
-                      </Form.Item>
-                    </Col>
-                    <Col xs={24} md={12}>
-                      <Form.Item name="key" label={`${barkInfo.label} ${barkInfo.keyLabel}`} style={{ marginBottom: 0 }}
-                        rules={[{ required: enabled && !retainedKey, whitespace: true, message: '请填写推送密钥' }]}>
-                        <Input.Password autoComplete="new-password" maxLength={512}
-                          placeholder={retainedKey ? '留空保留已保存的密钥' : '输入推送密钥'} />
-                      </Form.Item>
-                    </Col>
-                  </Row>
-                </Card>}
-                {enabled && current && !current.channels.length &&
-                  <Alert type="info" showIcon title="请至少配置一个推送渠道" />}
-              </Space>
-            </Card>
+  return (
+    <div className="workspace-page">
+      <PageHeader
+        title="退货通知"
+        description="开启后由服务端持续监控微信小店售后并推送，关闭 Chrome 浏览器仍有效。"
+        meta={(
+          <Space size={8} wrap>
+            <Segmented<ViewMode>
+              aria-label="退货通知视图切换"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'config', label: '通知配置' },
+                { value: 'status', label: '运行监控' },
+              ]}
+            />
+            {!savedEnabled ? (
+              <span className="workspace-meta-badge">已暂停</span>
+            ) : issueShopCount > 0 ? (
+              <button
+                type="button"
+                className="workspace-meta-badge workspace-meta-badge--danger"
+                onClick={() => setView('status')}
+              >
+                {issueShopCount} 家异常 · 查看
+              </button>
+            ) : (
+              <span className="workspace-meta-badge">
+                监控中 · {monitoredShops.length} 家店正常
+              </span>
+            )}
           </Space>
-        </ConfigProvider>
-      </Col>
+        )}
+        extra={(
+          <Space size={10} align="center">
+            <Typography.Text type="secondary">
+              {savedEnabled ? '监控已开启' : '监控已暂停'}
+            </Typography.Text>
+            <Switch
+              aria-label="接收售后通知"
+              checked={savedEnabled}
+              loading={busy === 'toggle'}
+              disabled={busy === 'save'}
+              onChange={checked => void saveSettings(checked, 'toggle')}
+            />
+          </Space>
+        )}
+      />
 
-      <Col xs={24} xl={8}>
-        <Flex vertical gap="middle">
-          <Card size="small">
-            <Flex vertical gap="small">
-              {error && <Alert type="error" showIcon title={error} />}
-              <Flex justify="space-between" align="center" gap="small" wrap>
-                <Typography.Text type="secondary">修改后需保存才会生效</Typography.Text>
-                <Space wrap>
-                  <Button onClick={() => void test()} loading={busy === 'test'} disabled={!enabled || needsQQBinding}>
-                    发送测试通知
-                  </Button>
-                  <Button type="primary" htmlType="submit" loading={busy === 'save'}
-                    disabled={enabled && needsQQBinding}>
-                    保存设置
-                  </Button>
-                </Space>
+      {refreshError && (
+        <Alert type="warning" showIcon title="暂时无法刷新退货通知状态，当前显示最近一次读取结果" />
+      )}
+      {actionError && <Alert type="error" showIcon title={actionError} closable={{ onClose: () => setActionError(undefined) }} />}
+
+      {view === 'config' ? (
+        <div className="workspace-narrow">
+          <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+            {/* 1. 推送渠道区：每渠道一张扁平独立卡片，开关、配置、单渠测试就地完成 */}
+            <section style={{ display: 'grid', gap: 12 }}>
+              <Flex justify="space-between" align="baseline" wrap gap={8}>
+                <Typography.Text strong style={{ fontSize: 14 }}>推送渠道</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  可同时启用多个渠道，每个渠道均可单独发送测试通知
+                </Typography.Text>
               </Flex>
-            </Flex>
-          </Card>
-          <Card size="small" title="运行状态">
-            {savedEnabled
-              ? monitoredShops.length
-                ? <Space orientation="vertical" size={12} style={{ width: '100%' }}
-                  separator={<Divider style={{ margin: 0 }} />}>
-                  {monitoredShops.map(shop => <ShopStatusItem key={shop.appId} shop={shop} />)}
+
+              {qqProvider && (
+                <div className="workspace-channel-card">
+                  <div className="workspace-channel-card__header">
+                    <Space size={12} align="start">
+                      <QqOutlined style={{ fontSize: 18, color: '#2563EB', marginTop: 2 }} />
+                      <div>
+                        <Space size={8} wrap>
+                          <Typography.Text strong>{qqProvider.label}</Typography.Text>
+                          <Tag variant="outlined" color={overview.qqBound ? 'success' : 'default'}>
+                            {overview.qqBound ? '已绑定' : '未绑定'}
+                          </Tag>
+                        </Space>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {providerHints.qq}
+                          </Typography.Text>
+                        </div>
+                      </div>
+                    </Space>
+                    <Switch
+                      aria-label="启用 QQ 推送"
+                      checked={draft.qqEnabled}
+                      onChange={checked => {
+                        setActionError(undefined);
+                        setDraft(current => ({ ...current, qqEnabled: checked }));
+                      }}
+                    />
+                  </div>
+                  {(draft.qqEnabled || overview.qqBound) && (
+                    <div className="workspace-channel-card__body">
+                      <QQNotificationBinding
+                        scope={scope}
+                        bound={overview.qqBound}
+                        busy={busy === 'save' || busy === 'toggle'}
+                        onBound={() => setDraft(current => ({ ...current, qqEnabled: true }))}
+                        onRemoved={() => {
+                          setQqFeedback(undefined);
+                          setDraft(current => ({ ...current, qqEnabled: false }));
+                        }}
+                        onTest={() => void testSingleChannel('qq')}
+                        testLoading={busy === 'test-qq'}
+                        testFeedback={qqFeedback}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {barkProvider && (
+                <div className="workspace-channel-card">
+                  <div className="workspace-channel-card__header">
+                    <Space size={12} align="start">
+                      <NotificationOutlined style={{ fontSize: 18, color: '#2563EB', marginTop: 2 }} />
+                      <div>
+                        <Space size={8} wrap>
+                          <Typography.Text strong>{barkProvider.label}</Typography.Text>
+                          <Tag variant="outlined" color={retainedBarkKey ? 'success' : 'default'}>
+                            {retainedBarkKey ? '已配置' : '待配置'}
+                          </Tag>
+                        </Space>
+                        <div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {providerHints.bark}（需要公开 HTTPS 地址）
+                          </Typography.Text>
+                        </div>
+                      </div>
+                    </Space>
+                    <Switch
+                      aria-label="启用 Bark 推送"
+                      checked={draft.barkEnabled}
+                      onChange={checked => {
+                        setActionError(undefined);
+                        setDraft(current => ({ ...current, barkEnabled: checked }));
+                      }}
+                    />
+                  </div>
+                  {draft.barkEnabled && (
+                    <div className="workspace-channel-card__body">
+                      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                        <div className="workspace-form-grid">
+                          <label style={{ display: 'grid', gap: 6 }}>
+                            <Typography.Text strong>推送服务地址</Typography.Text>
+                            <Input
+                              aria-label="Bark 推送服务地址"
+                              value={draft.barkBaseUrl}
+                              placeholder={barkProvider.baseUrlPlaceholder}
+                              maxLength={512}
+                              onChange={event => {
+                                setBarkFeedback(undefined);
+                                setDraft(current => ({ ...current, barkBaseUrl: event.target.value }));
+                              }}
+                            />
+                          </label>
+                          <label style={{ display: 'grid', gap: 6 }}>
+                            <Typography.Text strong>
+                              {barkProvider.label} {barkProvider.keyLabel}
+                            </Typography.Text>
+                            <Input.Password
+                              aria-label="Bark 设备密钥"
+                              autoComplete="new-password"
+                              maxLength={512}
+                              value={draft.barkKey}
+                              placeholder={retainedBarkKey ? '留空保留已保存的密钥' : '输入设备密钥'}
+                              onChange={event => {
+                                setBarkFeedback(undefined);
+                                setDraft(current => ({ ...current, barkKey: event.target.value }));
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <Space wrap>
+                          <Button
+                            size="small"
+                            icon={<SendOutlined />}
+                            loading={busy === 'test-bark'}
+                            disabled={busy === 'save' || busy === 'toggle'}
+                            onClick={() => void testSingleChannel('bark')}
+                          >
+                            发送测试
+                          </Button>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            直接使用当前输入地址与密钥发送测试，无需先保存
+                          </Typography.Text>
+                        </Space>
+                        {barkFeedback && <Alert type={barkFeedback.type} showIcon title={barkFeedback.text} />}
+                      </Space>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 2. 通知规则卡片：触发事件 + 监控店铺整合在一张卡内 */}
+            <Card title="通知规则">
+              <div>
+                <Typography.Text strong style={{ display: 'block', marginBottom: 10 }}>
+                  触发事件
+                </Typography.Text>
+                <div className="workspace-choice-grid">
+                  {overview.events.map(event => {
+                    const checked = draft.events.includes(event.id);
+                    return (
+                      <button
+                        key={event.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        className={`workspace-choice-tile${checked ? ' workspace-choice-tile--active' : ''}`}
+                        onClick={() => toggleEvent(event.id)}
+                      >
+                        <span style={{ fontSize: 16, color: checked ? '#2563EB' : '#9CA3AF', lineHeight: 1.2 }}>
+                          {checked ? <CheckSquareFilled /> : <BorderOutlined />}
+                        </span>
+                        <span style={{ display: 'grid', gap: 2 }}>
+                          <Typography.Text strong>{event.label}</Typography.Text>
+                          {eventHints[event.id] && (
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {eventHints[event.id]}
+                            </Typography.Text>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <Divider style={{ margin: '18px 0' }} />
+
+              <div style={{ display: 'grid', gap: 12 }}>
+                <Flex justify="space-between" align="center" wrap gap={10}>
+                  <div>
+                    <Typography.Text strong style={{ display: 'block' }}>监控店铺</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {draft.allShops ? '当前及今后新绑定的微信小店都会自动纳入监控' : '只监控下方选中的微信小店'}
+                    </Typography.Text>
+                  </div>
+                  <Segmented<'all' | 'selected'>
+                    aria-label="监控店铺范围"
+                    value={draft.allShops ? 'all' : 'selected'}
+                    onChange={mode => {
+                      setActionError(undefined);
+                      setDraft(current => ({ ...current, allShops: mode === 'all' }));
+                    }}
+                    options={[
+                      { value: 'all', label: '全部店铺' },
+                      { value: 'selected', label: '指定店铺' },
+                    ]}
+                  />
+                </Flex>
+                {!draft.allShops && (
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    aria-label="选择要监控的店铺"
+                    placeholder="选择一家或多家微信小店…"
+                    value={draft.shopIds}
+                    style={{ width: '100%' }}
+                    options={overview.shops.map(shop => ({ value: shop.appId, label: shop.name }))}
+                    onChange={shopIds => {
+                      setActionError(undefined);
+                      setDraft(current => ({ ...current, shopIds }));
+                    }}
+                  />
+                )}
+              </div>
+            </Card>
+
+            {/* 3. 脏态感知吸底保存条：仅在配置有修改时出现 */}
+            {isDirty && (
+              <div className="workspace-save-bar">
+                <Typography.Text strong>
+                  有未保存的配置修改{!savedEnabled ? '（保存后打开右上角开关即可开始监控）' : ''}
+                </Typography.Text>
+                <Space>
+                  <Button
+                    disabled={busy === 'save'}
+                    onClick={() => {
+                      setDraft(baseline);
+                      setActionError(undefined);
+                    }}
+                  >
+                    放弃修改
+                  </Button>
+                  <Button
+                    type="primary"
+                    loading={busy === 'save'}
+                    onClick={() => void saveSettings(savedEnabled, 'save')}
+                  >
+                    保存配置
+                  </Button>
                 </Space>
-                : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无监控中的店铺" />
-              : <Typography.Text type="secondary">通知关闭后不再查询和推送。</Typography.Text>}
-          </Card>
-        </Flex>
-      </Col>
-    </Row>
-  </Form>;
-}
+              </div>
+            )}
+          </Space>
+        </div>
+      ) : (
+        <Card>
+          <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+            <div className="workspace-toolbar">
+              <Space wrap size={8}>
+                <Typography.Text strong className="tabular-nums">
+                  已监控 {monitoredShops.length} 家店铺
+                </Typography.Text>
+                {issueShopCount > 0 ? (
+                  <Tag variant="outlined" color="warning" className="tabular-nums">{issueShopCount} 家有异常</Tag>
+                ) : (
+                  <Tag variant="outlined" color="success">全部正常</Tag>
+                )}
+              </Space>
+              <Button icon={<ReloadOutlined />} loading={refreshing} onClick={onRefresh}>
+                刷新状态
+              </Button>
+            </div>
 
-/** 复选框里的两行文字：标题加一句说明。 */
-function OptionLabel({ title, description, icon }: {
-  title: string;
-  description?: string;
-  icon?: React.ReactNode;
-}) {
-  return <Flex component="span" vertical>
-    <Flex component="span" align="center" gap={6}>
-      {icon}
-      <Typography.Text strong>{title}</Typography.Text>
-    </Flex>
-    {description && <Typography.Text type="secondary">{description}</Typography.Text>}
-  </Flex>;
-}
+            {!savedEnabled && (
+              <Alert
+                type="info"
+                showIcon
+                title="当前售后监控已暂停，打开右上角开关后服务端将自动开始轮询。"
+              />
+            )}
 
-/** 同时显示微信查询与最近一次推送，便于区分两类失败。 */
-function ShopStatusItem({ shop }: { shop: ReturnNotificationShop }) {
-  const checked = shop.lastCheckedAt ? new Date(shop.lastCheckedAt).toLocaleString('zh-CN') : '等待查询';
-  const hasIssue = Boolean(shop.issue) || shop.deliveries.some(delivery => delivery.issue);
-  return <Flex gap={8} align="flex-start">
-    <Badge status={hasIssue ? 'warning' : 'success'} />
-    <Space orientation="vertical" size={4}>
-      <Typography.Text strong>{shop.name}</Typography.Text>
-      <Typography.Text type="secondary">最近查询 · {checked}</Typography.Text>
-      {shop.deliveries.length > 0 && <Space size={4} wrap>
-        {shop.deliveries.map(delivery => {
-          const label = delivery.provider === 'qq' ? 'QQ' : 'Bark';
-          const color = delivery.state === 'sent' ? 'success' : delivery.state === 'failed' ? 'error' : 'default';
-          const sent = delivery.deliveredAt
-            ? new Date(delivery.deliveredAt).toLocaleTimeString('zh-CN', { hour12: false })
-            : delivery.state === 'failed' ? '失败' : '等待发送';
-          return <Tooltip key={delivery.provider} title={delivery.issue}>
-            <Tag color={color}>{label} · {sent}</Tag>
-          </Tooltip>;
-        })}
-      </Space>}
-      {shop.issue && <Typography.Text type="danger">{shop.issue}</Typography.Text>}
-    </Space>
-  </Flex>;
+            <Table<ReturnNotificationShop>
+              rowKey="appId"
+              size="small"
+              pagination={false}
+              scroll={{ x: 760 }}
+              dataSource={monitoredShops}
+              locale={{
+                emptyText: (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={overview.shops.length === 0 ? '尚未绑定微信小店' : '当前监控范围下暂无店铺'}
+                  />
+                ),
+              }}
+              columns={[
+                {
+                  title: '店铺名称',
+                  dataIndex: 'name',
+                  width: 180,
+                  ellipsis: true,
+                  render: (name: string) => <span style={{ fontWeight: 500 }}>{name}</span>,
+                },
+                {
+                  title: '监控状态',
+                  width: 108,
+                  render: (_, shop) => {
+                    const hasIssue = Boolean(shop.issue)
+                      || shop.deliveries.some(delivery => delivery.state === 'failed' || Boolean(delivery.issue));
+                    return (
+                      <Tag variant="outlined" color={hasIssue ? 'warning' : 'success'}>
+                        {hasIssue ? '需处理' : '正常'}
+                      </Tag>
+                    );
+                  },
+                },
+                {
+                  title: '最近查询',
+                  width: 142,
+                  render: (_, shop) => shop.lastCheckedAt
+                    ? <CompactTime value={shop.lastCheckedAt} />
+                    : <Typography.Text type="secondary">等待查询</Typography.Text>,
+                },
+                {
+                  title: '渠道最近推送',
+                  width: 240,
+                  render: (_, shop) => shop.deliveries.length > 0 ? (
+                    <Space size={6} wrap>
+                      {shop.deliveries.map(delivery => {
+                        const label = delivery.provider === 'qq' ? 'QQ' : 'Bark';
+                        const color = delivery.state === 'sent' ? 'success' : delivery.state === 'failed' ? 'error' : 'default';
+                        const sent = delivery.deliveredAt
+                          ? new Date(delivery.deliveredAt).toLocaleTimeString('zh-CN', { hour12: false })
+                          : delivery.state === 'failed' ? '失败' : '待发';
+                        return (
+                          <Tooltip key={delivery.provider} title={delivery.issue}>
+                            <Tag variant="outlined" color={color} className="tabular-nums">
+                              {label} · {sent}
+                            </Tag>
+                          </Tooltip>
+                        );
+                      })}
+                    </Space>
+                  ) : (
+                    <Typography.Text type="secondary">暂无推送记录</Typography.Text>
+                  ),
+                },
+                {
+                  title: '异常说明',
+                  ellipsis: true,
+                  render: (_, shop) => {
+                    const issues = [
+                      shop.issue,
+                      ...shop.deliveries.map(d => d.issue),
+                    ].filter((text): text is string => Boolean(text));
+                    return issues.length > 0
+                      ? <Typography.Text type="danger">{issues.join('；')}</Typography.Text>
+                      : '—';
+                  },
+                },
+              ]}
+            />
+          </Space>
+        </Card>
+      )}
+    </div>
+  );
 }

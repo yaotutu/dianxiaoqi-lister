@@ -315,6 +315,113 @@ body {
   white-space: nowrap;
 }
 
+.workspace-narrow {
+  max-width: 960px;
+  width: 100%;
+}
+
+.workspace-meta-badge--danger {
+  border-color: #FECACA;
+  background: #FEF2F2;
+  color: #B91C1C;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  transition: border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.workspace-meta-badge--danger:hover {
+  border-color: #FCA5A5;
+  background: #FEE2E2;
+}
+
+.workspace-meta-badge--danger:focus-visible,
+.workspace-choice-tile:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+/* 单渠道配置卡片（扁平细边框，内部无嵌套卡片） */
+.workspace-channel-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-card);
+  overflow: hidden;
+}
+
+.workspace-channel-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.workspace-channel-card__body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: #FCFDFF;
+}
+
+/* 可点击事件勾选卡片 */
+.workspace-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.workspace-choice-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.workspace-choice-tile:hover {
+  border-color: var(--border-strong);
+  background: #F9FAFB;
+}
+
+.workspace-choice-tile--active {
+  border-color: var(--brand-primary);
+  background: var(--brand-tint);
+}
+
+.workspace-choice-tile--active:hover {
+  border-color: var(--brand-hover);
+  background: #E0ECFF;
+}
+
+/* 脏态感知吸底保存条 */
+.workspace-save-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #BFDBFE;
+  border-radius: 10px;
+  background: rgba(239, 246, 255, 0.96);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
 /* 商品库批量上下文操作条 */
 .workspace-bulk-bar {
   display: flex;
@@ -356,7 +463,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .workspace-status-pill {
+  .workspace-status-pill,
+  .workspace-choice-tile,
+  .workspace-meta-badge--danger {
     transition: none;
   }
 }

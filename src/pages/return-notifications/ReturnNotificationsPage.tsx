@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Flex, Spin } from 'antd';
+import { PageHeader } from '../../components/PageHeader';
 import { queryKeys } from '../../query/query-keys';
 import { extensionApi } from '../../shared/extension-api';
 import { ReturnNotificationFeature } from './ReturnNotificationFeature';
 
-/** 退货通知页只负责账号状态，具体配置由功能组件维护；页面内不再显示标题或切换器。 */
+/** 退货通知页只负责账号状态门禁，具体配置与运行监控由功能组件维护。 */
 export default function ReturnNotificationsPage() {
   const settings = useQuery({ queryKey: queryKeys.appSettings.item, queryFn: extensionApi.settings.get });
   const account = settings.data?.wishopServer;
@@ -13,9 +14,25 @@ export default function ReturnNotificationsPage() {
     : undefined;
 
   if (settings.isPending) return <Flex justify="center" style={{ paddingBlock: 48 }}><Spin /></Flex>;
-  if (settings.error) return <Alert type="error" showIcon title={settings.error.message} />;
-  if (!scope) return <Alert type="info" showIcon title="配置店小七账号并绑定微信小店后，即可使用退货通知" />;
-  return <div className="workspace-page">
-    <ReturnNotificationFeature scope={scope} />
-  </div>;
+  if (settings.error) {
+    return (
+      <div className="workspace-page">
+        <PageHeader title="退货通知" />
+        <Alert type="error" showIcon title={settings.error.message} />
+      </div>
+    );
+  }
+  if (!scope) {
+    return (
+      <div className="workspace-page">
+        <PageHeader title="退货通知" />
+        <Alert type="info" showIcon title="配置店小七账号并绑定微信小店后，即可使用退货通知" />
+      </div>
+    );
+  }
+  return (
+    <div className="workspace-page">
+      <ReturnNotificationFeature scope={scope} />
+    </div>
+  );
 }

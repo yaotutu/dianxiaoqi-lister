@@ -20,36 +20,27 @@ test('advanced features are a first-level navigation group whose children are st
   assert.equal(existsSync(resolve(root, 'src/pages/advanced-features')), false);
 });
 
-test('return notifications page renders content only, without titles or in-page feature switching', () => {
+test('return notifications page uses Layout 1 with instant master switch, per-channel cards, dirty save bar, and monitoring table', () => {
   const page = source('src/pages/return-notifications/ReturnNotificationsPage.tsx');
   const feature = source('src/pages/return-notifications/ReturnNotificationFeature.tsx');
   const css = source('src/index.css');
 
   assert.match(page, /<ReturnNotificationFeature scope=\{scope\}/);
-  assert.doesNotMatch(page, /Typography\.Title|registry|switcher/);
+  assert.doesNotMatch(page, /registry|switcher/);
   assert.match(feature, /export function ReturnNotificationFeature/);
   assert.doesNotMatch(feature, /registry|AdvancedFeatureContext|useReturnNotificationStatus/);
-  assert.match(feature, /<Form<NotificationFormValues>/);
-  assert.match(feature, /componentDisabled=\{fieldsDisabled\}/);
-  assert.match(feature, /通知已关闭，以下配置暂不生效/);
-  assert.match(feature, /<Row gutter=\{\[16, 16\]\}>/);
-  assert.match(feature, /<Col xs=\{24\} xl=\{16\}>/);
-  assert.match(feature, /<Col xs=\{24\} xl=\{8\}>/);
-  assert.match(feature, /<Card size="small" title="通知类型"/);
-  assert.match(feature, /<Card size="small" title="监控店铺"/);
-  assert.match(feature, /<Card size="small" title="推送渠道"/);
-  assert.match(feature, /<Checkbox\.Group options=/);
-  assert.match(feature, /<Badge status=\{enabled \? 'success' : 'default'\} \/>/);
-  assert.match(feature, /保存设置后停止查询和推送/);
-  assert.match(feature, /disabled=\{!enabled \|\| needsQQBinding\}/);
-  assert.match(feature, /disabled=\{enabled && needsQQBinding\}/);
-  assert.match(feature, /separator=\{<Divider style=\{\{ margin: 0 \}\} \/>\}/);
+  assert.match(feature, /<PageHeader/);
+  assert.match(feature, /label: '通知配置'/);
+  assert.match(feature, /label: '运行监控'/);
+  assert.match(feature, /aria-label="接收售后通知"/);
+  assert.match(feature, /workspace-channel-card/);
+  assert.match(feature, /workspace-choice-tile/);
+  assert.match(feature, /workspace-save-bar/);
+  assert.match(feature, /isDirty &&/);
+  assert.match(feature, /<Card title="通知规则">/);
+  assert.match(feature, /<Table<ReturnNotificationShop>/);
   assert.match(feature, /<Empty image=\{Empty\.PRESENTED_IMAGE_SIMPLE\}/);
   assert.doesNotMatch(feature, /<List|<Alert[^>]*message=/);
-  assert.match(feature, /function OptionLabel/);
-  assert.match(feature, /运行状态/);
-  assert.match(feature, /function ShopStatusItem/);
-  assert.match(feature, /<Tag color=\{color\}>/);
   assert.doesNotMatch(feature, /className="rn-/);
   assert.doesNotMatch(css, /advanced-feature/);
   assert.doesNotMatch(css, /\.rn-/);
